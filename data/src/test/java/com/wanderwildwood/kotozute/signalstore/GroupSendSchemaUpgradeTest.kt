@@ -73,7 +73,7 @@ class GroupSendSchemaUpgradeTest {
     fun `the state keeps the distribution id and the endorsement expiration`() {
         val columns = columnsOf(ProtocolStoreSchema.GROUP_SEND_STATE)
         listOf("group_id", "master_key", "distribution_id", "revision", "members", "admins",
-            "announcement_only", "is_member", "stale", "endorsements_expiration", "fetched_at")
+            "announcement_only", "is_member", "stale", "seen_revision", "endorsements_expiration", "fetched_at")
             .forEach { assertTrue("$it missing", it in columns) }
         assertEquals(listOf("_id", "group_id", "aci", "endorsement"), columnsOf(ProtocolStoreSchema.GROUP_SEND_ENDORSEMENT))
     }

@@ -380,11 +380,20 @@ internal object ProtocolStoreSchema {
      * means a new key, distributed afresh -- but changing it on every fetch would be a new key
      * for every message, which is the cost sender keys exist to avoid.
      *
-     * `stale` says a newer revision has been seen, or the group changed here, and the next send
-     * should read the group again first. `is_member` is 0 once the server has said this account
-     * is not in the group any more.
+     * `stale` says the next send should read the group again first (the server refused the
+     * endorsements, or somebody was not registered). `seen_revision` is the newest revision any
+     * message, sync transcript or change made here has named; while it is ahead of `revision`
+     * the kept members are out of date and are not sent to. It is kept apart from `stale` so a
+     * fetch that started before the newer revision was seen cannot clear it. `is_member` is 0
+     * once the server has said this account is not in the group any more.
+     *
+     * `revision` never goes backwards: a fetch that answers with an older revision than the one
+     * kept is not written (see [GroupSendStateStore.saved]).
      *
      * `endorsements_expiration` is upstream's `GROUP_SEND_ENDORSEMENTS_EXPIRATION`: 0 means none.
+     *
+     * ⚠ v47 has never been on a device; `seen_revision` was added to its table before it
+     * shipped. Once it has shipped, a change here is a v48 step.
      */
     const val GROUP_SEND_STATE = """
         CREATE TABLE group_send_state (
@@ -397,6 +406,7 @@ internal object ProtocolStoreSchema {
           announcement_only INTEGER NOT NULL DEFAULT 0,
           is_member INTEGER NOT NULL DEFAULT 1,
           stale INTEGER NOT NULL DEFAULT 0,
+          seen_revision INTEGER NOT NULL DEFAULT 0,
           endorsements_expiration INTEGER NOT NULL DEFAULT 0,
           fetched_at INTEGER NOT NULL
         ) STRICT;

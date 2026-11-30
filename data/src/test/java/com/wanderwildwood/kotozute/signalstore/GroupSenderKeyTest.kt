@@ -439,4 +439,86 @@ class GroupSenderKeyTest {
         assertEquals(4, io.tries)
         assertTrue(io.legacyCalls.isEmpty())
     }
+
+    // --- the kept revision never goes backwards ----------------------------------------------
+
+    /**
+     * The compare-and-save of [GroupSendStateStore.saved] and the raise of
+     * [GroupSendStateStore.sawRevision], over one row instead of SQL (there is no SQLite in
+     * these tests), under one lock as the store's.
+     */
+    private class KeptRow {
+        private val lock = java.util.concurrent.locks.ReentrantLock()
+        var row: GroupSendState.Stored? = null
+            private set
+
+        fun saved(fetched: GroupSendState.Stored) {
+            lock.lock()
+            try {
+                val before = row
+                if (!GroupSendState.mayReplace(before, fetched.revision)) return
+                row = fetched.copy(seenRevision = maxOf(before?.seenRevision ?: 0, fetched.revision))
+            } finally {
+                lock.unlock()
+            }
+        }
+
+        fun sawRevision(revision: Int) {
+            lock.lock()
+            try {
+                row = row?.let { it.copy(seenRevision = maxOf(it.seenRevision, revision)) }
+            } finally {
+                lock.unlock()
+            }
+        }
+    }
+
+    @Test
+    fun `an older revision never replaces a newer one`() {
+        assertTrue(GroupSendState.mayReplace(null, 1))
+        assertTrue(GroupSendState.mayReplace(state(), 7))
+        assertTrue(GroupSendState.mayReplace(state(), 8))
+        assertFalse(GroupSendState.mayReplace(state(), 6))
+    }
+
+    @Test
+    fun `a slow fetch of revision 5 finishing after a fast fetch of 6 leaves 6`() {
+        val kept = KeptRow()
+        val withWren = state(members = listOf(self, ada, tomas, wren)).copy(revision = 5)
+        val wrenRemoved = state(members = listOf(self, ada, tomas)).copy(revision = 6)
+        val aFetched = java.util.concurrent.CountDownLatch(1)
+        val bSaved = java.util.concurrent.CountDownLatch(1)
+        // A reads the group before Wren is removed and is slow to write it down.
+        val a = Thread {
+            aFetched.countDown()
+            bSaved.await()
+            kept.saved(withWren)
+        }
+        // B reads it after, and writes first.
+        val b = Thread {
+            aFetched.await()
+            kept.saved(wrenRemoved)
+            bSaved.countDown()
+        }
+        a.start(); b.start()
+        a.join(5_000); b.join(5_000)
+        assertEquals(6, kept.row!!.revision)
+        assertFalse(wren.toString() in kept.row!!.members)
+        assertFalse(kept.row!!.behind)
+    }
+
+    @Test
+    fun `a fetch that started before a newer revision was seen leaves the row behind`() {
+        val kept = KeptRow()
+        kept.saved(state().copy(revision = 6))
+        // A message names revision 7 while a fetch that read revision 6 is still on its way.
+        kept.sawRevision(7)
+        kept.saved(state().copy(revision = 6))
+        assertTrue(kept.row!!.behind)
+        assertNotNull(GroupSendState.refreshReason(kept.row!!, now))
+        // The fetch that reads 7 brings it level.
+        kept.saved(state().copy(revision = 7))
+        assertFalse(kept.row!!.behind)
+        assertNull(GroupSendState.refreshReason(kept.row!!, now))
+    }
 }

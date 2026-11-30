@@ -45,8 +45,25 @@ internal object GroupSendState {
         /** 0 when there are none. */
         val endorsementsExpireAt: Long,
         /** Serialized `GroupSendEndorsement` by member ACI. */
-        val endorsements: Map<String, ByteArray>
-    )
+        val endorsements: Map<String, ByteArray>,
+        /**
+         * The newest revision anything has named for this group: a message, a sync transcript
+         * from our own devices, a change made here. Ahead of [revision] means [members] are out
+         * of date. See [ProtocolStoreSchema.GROUP_SEND_STATE].
+         */
+        val seenRevision: Int = 0
+    ) {
+        /** Whether the kept members are known to be out of date. */
+        val behind: Boolean get() = stale || seenRevision > revision
+    }
+
+    /**
+     * Whether a fetch that answered with [fetchedRevision] may replace [kept]. Never backwards:
+     * a slow fetch of an older revision finishing after a newer one was kept would bring back
+     * whoever the newer one removed, marked fresh. Equal is allowed, for new endorsements.
+     */
+    fun mayReplace(kept: Stored?, fetchedRevision: Int): Boolean =
+        kept == null || fetchedRevision >= kept.revision
 
     /**
      * Why this group has to be read from the server again before a send, or null when the
@@ -59,7 +76,8 @@ internal object GroupSendState {
      * the group.
      */
     fun refreshReason(s: Stored, now: Long): String? = when {
-        s.stale -> "a newer revision was seen"
+        s.seenRevision > s.revision -> "a newer revision was seen"
+        s.stale -> "the last send said to read it again"
         !s.isMember -> "the server last said this account was not in it"
         s.endorsementsExpireAt == 0L -> "no group send endorsements"
         s.endorsementsExpireAt - ENDORSEMENT_MARGIN_MS < now -> "the endorsements expire within two hours"
@@ -200,7 +218,7 @@ internal class GroupSendStateStore(private val db: ProtocolDatabase) {
         val row = db.readableDatabase.rawQuery(
             """
             SELECT master_key, distribution_id, revision, members, admins, announcement_only,
-                   is_member, stale, endorsements_expiration
+                   is_member, stale, endorsements_expiration, seen_revision
             FROM group_send_state WHERE group_id = ?
             """.trimIndent(),
             arrayOf(groupId)
@@ -217,7 +235,8 @@ internal class GroupSendStateStore(private val db: ProtocolDatabase) {
                 isMember = c.getInt(6) != 0,
                 stale = c.getInt(7) != 0,
                 endorsementsExpireAt = c.getLong(8),
-                endorsements = emptyMap()
+                endorsements = emptyMap(),
+                seenRevision = c.getInt(9)
             )
         }
         val endorsements = db.readableDatabase.rawQuery(
@@ -241,6 +260,14 @@ internal class GroupSendStateStore(private val db: ProtocolDatabase) {
      *
      * A member gone rotates our key for the group: upstream's `SenderKeyUtil.rotateOurKey` in
      * the same place. [selfAci] is whose key that is.
+     *
+     * ⚠ Never backwards ([GroupSendState.mayReplace]). Two fetches of one group can be in
+     * flight at once -- a send's and the receiver's -- and the slower may carry the older
+     * revision. Written last, it used to replace the newer row whole: a removed member back in
+     * the list, stale cleared, endorsements for them restored. The compare and the write are
+     * one step under the store lock, so nothing can be saved between the read of the kept
+     * revision and the write. `seen_revision` only ever grows, so a fetch that started before a
+     * newer revision was seen leaves the row still behind it.
      */
     fun saved(
         masterKey: ByteArray,
@@ -254,6 +281,10 @@ internal class GroupSendStateStore(private val db: ProtocolDatabase) {
     ) = withStoreLock(db) {
         val groupId = GroupSendState.groupIdOf(masterKey)
         val before = loadById(groupId)
+        if (!GroupSendState.mayReplace(before, revision)) {
+            Timber.i("signal group send: a fetch answered revision %d after %d was kept; not written", revision, before?.revision)
+            return@withStoreLock
+        }
         val distributionId = before?.distributionId ?: DistributionId.create()
         val removed = before?.let { GroupSendState.removed(it.members, members) }.orEmpty()
         val added = before?.let { members.toSet() - it.members.toSet() }.orEmpty()
@@ -274,6 +305,7 @@ internal class GroupSendStateStore(private val db: ProtocolDatabase) {
                 ON CONFLICT(group_id) DO UPDATE SET
                   revision = excluded.revision, members = excluded.members, admins = excluded.admins,
                   announcement_only = excluded.announcement_only, is_member = 1, stale = 0,
+                  seen_revision = MAX(seen_revision, excluded.revision),
                   endorsements_expiration = excluded.endorsements_expiration,
                   fetched_at = excluded.fetched_at
                 """.trimIndent(),
@@ -311,8 +343,12 @@ internal class GroupSendStateStore(private val db: ProtocolDatabase) {
      */
     fun left(masterKey: ByteArray, selfAci: String?) = withStoreLock(db) {
         val stored = load(masterKey) ?: return@withStoreLock
+        // Also one revision past what is kept: a fetch from before the removal, finishing after
+        // this, may write its revision back (it is not older) but leaves the row behind and so
+        // read again, never sent to on its word.
         db.writableDatabase.execSQL(
-            "UPDATE group_send_state SET is_member = 0, endorsements_expiration = 0 WHERE group_id = ?",
+            "UPDATE group_send_state SET is_member = 0, endorsements_expiration = 0, " +
+                "seen_revision = MAX(seen_revision, revision + 1) WHERE group_id = ?",
             arrayOf<Any?>(stored.groupId)
         )
         db.writableDatabase.execSQL(
@@ -329,11 +365,14 @@ internal class GroupSendStateStore(private val db: ProtocolDatabase) {
         )
     }
 
-    /** A message showed the group at [revision]; anything older here is now stale. */
+    /**
+     * Something named the group at [revision]; a kept copy older than that is behind until a
+     * fetch brings it to [revision] or past. Only ever raised. See [GroupSendState.Stored.behind].
+     */
     fun sawRevision(masterKey: ByteArray, revision: Int) = withStoreLock(db) {
         db.writableDatabase.execSQL(
-            "UPDATE group_send_state SET stale = 1 WHERE group_id = ? AND revision < ?",
-            arrayOf<Any?>(GroupSendState.groupIdOf(masterKey), revision)
+            "UPDATE group_send_state SET seen_revision = MAX(seen_revision, ?) WHERE group_id = ?",
+            arrayOf<Any?>(revision, GroupSendState.groupIdOf(masterKey))
         )
     }
 

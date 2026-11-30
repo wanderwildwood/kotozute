@@ -111,13 +111,20 @@ internal object GroupSendState {
         if (stored != null && why == null) return stored
         Timber.i("signal group send: reading the group first (%s)", why)
         return when (val outcome = fetch()) {
-            is SignalGroups.Outcome.Got -> reload() ?: outcome.group.let { g ->
-                Stored(
-                    groupId = "", masterKey = masterKey, distributionId = DistributionId.create(),
-                    revision = g.revision, members = g.members, admins = g.admins,
-                    announcementOnly = g.announcementOnly, isMember = true, stale = false,
-                    endorsementsExpireAt = 0L, endorsements = emptyMap()
-                )
+            is SignalGroups.Outcome.Got -> {
+                // What the fetch kept, if it is what the fetch read (or newer). Writing it down
+                // is best effort and can fail quietly, or be skipped for an older revision, and
+                // then the row reloaded is the old one: the fetched members are used instead.
+                val kept = reload()
+                if (kept != null && kept.isMember && kept.revision >= outcome.group.revision) {
+                    kept
+                } else {
+                    Timber.w(
+                        "signal group send: the group read (revision %d) was not what is kept (%s); sending to the members read",
+                        outcome.group.revision, kept?.revision
+                    )
+                    fetched(masterKey, outcome.group)
+                }
             }
             SignalGroups.Outcome.NotAMember -> throw com.wanderwildwood.kotozute.repository.SendRefused(
                 com.wanderwildwood.kotozute.repository.SendFailure.NotInGroup
@@ -157,6 +164,17 @@ internal object GroupSendState {
             val revision = group.revision ?: return@mapNotNull null
             master to revision
         }
+
+    /**
+     * A group as a fetch read it, with nothing to send by sender key: no endorsements, so
+     * [split] sends everybody one by one.
+     */
+    internal fun fetched(masterKey: ByteArray, g: SignalGroups.Group): Stored = Stored(
+        groupId = "", masterKey = masterKey, distributionId = DistributionId.create(),
+        revision = g.revision, members = g.members, admins = g.admins,
+        announcementOnly = g.announcementOnly, isMember = true, stale = false,
+        endorsementsExpireAt = 0L, endorsements = emptyMap(), seenRevision = g.revision
+    )
 
     /** Whether our key is old enough to replace. Upstream's check in `GroupSendUtil`. */
     fun keyTooOld(createdAt: Long, now: Long): Boolean =

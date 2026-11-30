@@ -127,7 +127,7 @@ class GroupSenderKeyTest {
         // Within two hours of expiry counts too, as upstream's margin.
         assertNotNull(GroupSendState.refreshReason(state(expiresAt = now + TimeUnit.MINUTES.toMillis(90)), now))
         var fetched = 0
-        val fresh = state(expiresAt = now + TimeUnit.DAYS.toMillis(2))
+        val fresh = state(expiresAt = now + TimeUnit.DAYS.toMillis(2)).copy(revision = 8)
         val used = GroupSendState.forSend(
             ByteArray(32), expired, now,
             { fetched++; SignalGroups.Outcome.Got(SignalGroups.Group("Picnic", fresh.members, revision = 8)) },
@@ -178,6 +178,21 @@ class GroupSenderKeyTest {
         assertEquals(SendFailure.NotInGroup, refusal(SignalGroups.Outcome.NotAMember, state(stale = true)))
         assertEquals(SendFailure.GroupEnded, refusal(SignalGroups.Outcome.Gone, null))
         assertEquals(SendFailure.GroupUnreachable, refusal(SignalGroups.Outcome.Unknown("offline"), null))
+    }
+
+    @Test
+    fun `a read the store did not keep sends to the members read, not the old row`() {
+        // Kept at 7 with Wren; the read says 8 without Wren, and writing it down failed.
+        val old = state(stale = true)
+        val read = SignalGroups.Group("Picnic", listOf(self, ada, tomas).map { it.toString() }, revision = 8)
+        val used = GroupSendState.forSend(ByteArray(32), old, now, { SignalGroups.Outcome.Got(read) }, { old })
+        assertEquals(8, used.revision)
+        assertFalse(wren.toString() in used.members)
+        // With nothing to send by, everybody goes one by one.
+        assertTrue(GroupSendState.split(listOf(ada, tomas), used) { false }.senderKey.isEmpty())
+        // A reload at the revision read (or a newer one) is used as it is.
+        val fresh = state(members = listOf(self, ada, tomas)).copy(revision = 8)
+        assertEquals(fresh, GroupSendState.forSend(ByteArray(32), old, now, { SignalGroups.Outcome.Got(read) }, { fresh }))
     }
 
     @Test

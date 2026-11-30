@@ -704,6 +704,20 @@ internal class SignalContactStore(
     }
 
     /**
+     * Clears [markUnregistered]: a send reached them, or a message came from them. Upstream's
+     * `Recipient.externalPush` -> `RecipientTable.markRegistered`, "External push was locally
+     * marked unregistered. Marking as registered." Writes only a row that is marked, so it is
+     * cheap on every message.
+     */
+    fun markRegistered(serviceId: String) = withStoreLock(db) {
+        if (serviceId.isBlank()) return@withStoreLock
+        db.writableDatabase.execSQL(
+            "UPDATE recipient SET unregistered_at = 0 WHERE (aci = ? OR pni = ?) AND unregistered_at > 0",
+            arrayOf<Any?>(serviceId, serviceId)
+        )
+    }
+
+    /**
      * Whether this address is a phone-number identity with no account identity behind it.
      *
      * Sealed sender cannot reach such a recipient: the access key is checked against the

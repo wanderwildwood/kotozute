@@ -99,15 +99,32 @@ class GroupSenderKeyTest {
         assertTrue(GroupSendState.split(listOf(ada, tomas), state(expiresAt = 0L)) { false }.senderKey.isEmpty())
         val off = GroupSendState.split(listOf(ada, tomas), null) { true }
         assertEquals(listOf(ada, tomas), off.legacy)
-        // With the switch off nothing is held back, not even somebody marked unregistered.
-        assertTrue(off.unregistered.isEmpty())
     }
 
     @Test
-    fun `somebody unregistered is not sent to`() {
-        val split = GroupSendState.split(listOf(ada, tomas, wren), state()) { it == wren }
-        assertEquals(listOf(wren), split.unregistered)
+    fun `a member marked unregistered by one 404 is still sent to, one by one, and the mark clears on success`() {
+        val marked = mutableSetOf<ServiceId>(wren)
+        val split = GroupSendState.split(listOf(ada, tomas, wren), state()) { it in marked }
         assertEquals(listOf(ada, tomas), split.senderKey)
+        assertEquals(listOf(wren), split.legacy)
+        // Sent: Ada and Tomas together, Wren on her own after, as a recipient update.
+        val io = FakeIo()
+        val outcome = send(io, split)
+        outcome as GroupSendGuard.Outcome.Finished
+        assertEquals(listOf(listOf<ServiceId>(wren) to true), io.legacyCalls)
+        // Her copy reached her, so the mark goes, as SignalSender's noteIfNotRegistered does.
+        outcome.results.forEach { r ->
+            when (GroupSendState.registeredAfter(r)) {
+                true -> marked -= r.address.serviceId
+                false -> marked += r.address.serviceId
+                null -> Unit
+            }
+        }
+        assertTrue(marked.isEmpty())
+        assertEquals(listOf(ada, tomas, wren), GroupSendState.split(listOf(ada, tomas, wren), state()) { it in marked }.senderKey)
+        // A real 404 still comes back as one, and marks them.
+        assertEquals(false, GroupSendState.registeredAfter(SendMessageResult.unregisteredFailure(SignalServiceAddress(wren))))
+        assertNull(GroupSendState.registeredAfter(SendMessageResult.networkFailure(SignalServiceAddress(wren))))
     }
 
     // --- when the group is read first --------------------------------------------------------
@@ -285,7 +302,7 @@ class GroupSenderKeyTest {
     fun `sender-key members are sent once, together, after the key age is checked`() {
         val io = FakeIo()
         val by = mutableSetOf<String>()
-        val outcome = send(io, GroupSendState.Split(listOf(ada, tomas, wren), emptyList(), emptyList(), "test"), by)
+        val outcome = send(io, GroupSendState.Split(listOf(ada, tomas, wren), emptyList(), "test"), by)
         assertTrue(outcome is GroupSendGuard.Outcome.Finished)
         assertEquals(listOf(listOf(ada, tomas, wren)), io.senderKeyCalls)
         assertTrue(io.legacyCalls.isEmpty())
@@ -296,7 +313,7 @@ class GroupSenderKeyTest {
     @Test
     fun `a member without the capability is sent one by one after, as a recipient update`() {
         val io = FakeIo()
-        val outcome = send(io, GroupSendState.Split(listOf(ada, tomas), listOf(pniOnly), emptyList(), "test"))
+        val outcome = send(io, GroupSendState.Split(listOf(ada, tomas), listOf(pniOnly), "test"))
         outcome as GroupSendGuard.Outcome.Finished
         assertEquals(3, outcome.results.size)
         assertEquals(listOf(listOf<ServiceId>(pniOnly) to true), io.legacyCalls)
@@ -310,7 +327,7 @@ class GroupSenderKeyTest {
                 throw InvalidUnidentifiedAccessHeaderException()
             }
         }
-        val outcome = send(io, GroupSendState.Split(listOf(ada, tomas), listOf(wren), emptyList(), "test"))
+        val outcome = send(io, GroupSendState.Split(listOf(ada, tomas), listOf(wren), "test"))
         outcome as GroupSendGuard.Outcome.Finished
         assertEquals(3, outcome.results.count { it.isSuccess })
         assertEquals(listOf(listOf<ServiceId>(ada, tomas, wren) to false), io.legacyCalls)
@@ -323,17 +340,17 @@ class GroupSenderKeyTest {
             override fun senderKey(targets: List<ServiceId>, reached: (List<SendMessageResult>) -> Unit): List<SendMessageResult> =
                 throw NotFoundException("not found")
         }
-        val outcome = send(io, GroupSendState.Split(listOf(ada, tomas), emptyList(), listOf(wren), "test"))
+        val outcome = send(io, GroupSendState.Split(listOf(ada, tomas), emptyList(), "test"))
         outcome as GroupSendGuard.Outcome.Finished
         assertEquals(listOf(listOf<ServiceId>(ada, tomas) to false), io.legacyCalls)
-        assertTrue(outcome.results.single { it.address.serviceId == wren }.isUnregisteredFailure)
+        assertEquals(1, io.stale)
     }
 
     @Test
     fun `unusable endorsements send everybody one by one without trying sender key`() {
         val io = FakeIo()
         val outcome = GroupSendGuard.run { d ->
-            GroupRoute(io).send(GroupSendState.Split(listOf(ada, tomas), emptyList(), emptyList(), "t"), false, d, mutableSetOf())
+            GroupRoute(io).send(GroupSendState.Split(listOf(ada, tomas), emptyList(), "t"), false, d, mutableSetOf())
         }
         assertTrue(outcome is GroupSendGuard.Outcome.Finished)
         assertTrue(io.senderKeyCalls.isEmpty())
@@ -344,7 +361,7 @@ class GroupSenderKeyTest {
     @Test
     fun `a group of only ourselves still sends our other devices their copy`() {
         val io = FakeIo()
-        send(io, GroupSendState.Split(emptyList(), emptyList(), emptyList(), "t"))
+        send(io, GroupSendState.Split(emptyList(), emptyList(), "t"))
         assertEquals(listOf(emptyList<ServiceId>() to false), io.legacyCalls)
     }
 
@@ -359,7 +376,7 @@ class GroupSenderKeyTest {
                 throw limited
             }
         }
-        val outcome = send(io, GroupSendState.Split(listOf(ada, tomas), listOf(wren), emptyList(), "test"))
+        val outcome = send(io, GroupSendState.Split(listOf(ada, tomas), listOf(wren), "test"))
         // The one-by-one member is still sent to, before the refusal is passed on.
         assertEquals(listOf(listOf<ServiceId>(wren) to true), io.legacyCalls)
         outcome as GroupSendGuard.Outcome.ReachedThenThrew
@@ -381,7 +398,7 @@ class GroupSenderKeyTest {
             override fun senderKey(targets: List<ServiceId>, reached: (List<SendMessageResult>) -> Unit): List<SendMessageResult> =
                 throw RateLimitException(413, "Rate limit exceeded", Optional.of(60_000L))
         }
-        val outcome = send(io, GroupSendState.Split(listOf(ada, tomas), listOf(wren), emptyList(), "test"))
+        val outcome = send(io, GroupSendState.Split(listOf(ada, tomas), listOf(wren), "test"))
         assertTrue(outcome is GroupSendGuard.Outcome.Threw)
         assertTrue(io.legacyCalls.isEmpty())
     }
@@ -433,7 +450,7 @@ class GroupSenderKeyTest {
         fun identityChanged(who: ServiceId) { holders.removeAll { it.first == who } }
     }
 
-    private val trio = GroupSendState.Split(listOf(ada, tomas, wren), emptyList(), emptyList(), "t")
+    private val trio = GroupSendState.Split(listOf(ada, tomas, wren), emptyList(), "t")
 
     @Test
     fun `the first send hands the key to everybody and then sends once`() {
@@ -455,7 +472,7 @@ class GroupSenderKeyTest {
     @Test
     fun `a new member, or a member's new device, is handed the key alone`() {
         val io = KeyHolders().apply { listOf(ada, tomas).forEach { onServer[it] = mutableSetOf(1) } }
-        send(io, GroupSendState.Split(listOf(ada, tomas), emptyList(), emptyList(), "t"))
+        send(io, GroupSendState.Split(listOf(ada, tomas), emptyList(), "t"))
         io.onServer[wren] = mutableSetOf(1)
         send(io, trio)
         assertEquals(setOf(wren to 1), io.handedOut.last())

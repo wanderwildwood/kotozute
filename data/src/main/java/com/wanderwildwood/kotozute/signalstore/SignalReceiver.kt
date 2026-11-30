@@ -1394,6 +1394,15 @@ internal class SignalReceiver(
                     ?: runCatching { contacts.numberFor(senderServiceId) }.getOrNull()
                 val senderBlocked = !fromSelf && blocks.isBlocked(senderServiceId, senderNumber)
 
+                // Somebody who just sent us something is on Signal, whatever an earlier 404
+                // said: upstream's `Recipient.externalPush` marks them registered for every
+                // message it processes. Group sends keep marked members on the one-by-one path
+                // until this or a successful send clears the mark (see [GroupSendState.split]).
+                if (!fromSelf) {
+                    runCatching { contacts.markRegistered(senderServiceId) }
+                        .onFailure { Timber.w(it, "signal receive: could not note that the sender is on Signal") }
+                }
+
                 // First, before anything else in this batch is decrypted. A group send
                 // encrypts once to a key the sender distributes separately, and the message
                 // that carries the key can arrive in the same batch as messages that need

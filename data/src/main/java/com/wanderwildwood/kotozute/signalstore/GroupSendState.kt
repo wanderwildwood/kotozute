@@ -220,14 +220,10 @@ internal object GroupSendState {
      */
     fun removed(before: List<String>, after: List<String>): Set<String> = before.toSet() - after.toSet()
 
-    /**
-     * How one send is split. [unregistered] are not sent to at all and come back as
-     * unregistered failures, as upstream's `unregisteredTargets` do.
-     */
+    /** How one send is split: by sender key, and one by one. */
     data class Split(
         val senderKey: List<ServiceId>,
         val legacy: List<ServiceId>,
-        val unregistered: List<ServiceId>,
         val why: String
     )
 
@@ -242,24 +238,41 @@ internal object GroupSendState {
      *   users"), because a multi-recipient send to one person costs a distribution message and
      *   buys nothing.
      *
-     * Unregistered targets are taken out first, when there is state to send by at all; with no
-     * state this is today's send exactly, which is the point of the switch.
+     * One place this is not upstream's, on purpose. Upstream leaves out anybody marked
+     * unregistered (`unregisteredTargets`, GroupSendUtil.java ~260) and can afford to: its
+     * directory refresh clears a false mark, and any message from them clears it too
+     * (`Recipient.externalPush` -> `markRegistered`). Here the mark comes from one send that
+     * answered 404 and nothing like that refresh exists, so leaving them out could cut a member
+     * off from the group for good. [flagged] members are still sent to, one by one, as every
+     * member was before sender keys: a real 404 comes back as an unregistered failure, as it
+     * did, and a success clears the mark ([SignalContactStore.markRegistered]). They are only
+     * kept out of the sender-key send, where one 404 sends everybody back one by one.
      */
-    fun split(targets: List<ServiceId>, state: Stored?, isUnregistered: (ServiceId) -> Boolean): Split {
-        if (state == null) return Split(emptyList(), targets, emptyList(), "no stored group state")
-        val unregistered = targets.filter(isUnregistered)
-        val registered = targets - unregistered.toSet()
+    fun split(targets: List<ServiceId>, state: Stored?, flagged: (ServiceId) -> Boolean): Split {
+        if (state == null) return Split(emptyList(), targets, "no stored group state")
         if (state.endorsementsExpireAt == 0L || state.endorsements.isEmpty()) {
-            return Split(emptyList(), registered, unregistered, "no group send endorsements")
+            return Split(emptyList(), targets, "no group send endorsements")
         }
         val members = state.members.toSet()
-        val (senderKey, legacy) = registered.partition { target ->
-            target is ServiceId.ACI && target.toString() in members && target.toString() in state.endorsements
+        val (senderKey, legacy) = targets.partition { target ->
+            target is ServiceId.ACI && target.toString() in members && target.toString() in state.endorsements &&
+                !flagged(target)
         }
         if (senderKey.size < 2) {
-            return Split(emptyList(), registered, unregistered, "too few sender-key-capable members (${senderKey.size})")
+            return Split(emptyList(), targets, "too few sender-key-capable members (${senderKey.size})")
         }
-        return Split(senderKey, legacy, unregistered, "sender key for ${senderKey.size} of ${targets.size}")
+        return Split(senderKey, legacy, "sender key for ${senderKey.size} of ${targets.size}")
+    }
+
+    /**
+     * What one member's send result says about whether they are on Signal: true when it
+     * reached them, false when the server said they are not registered, null when it says
+     * neither (a network failure, an identity change).
+     */
+    fun registeredAfter(result: org.whispersystems.signalservice.api.messages.SendMessageResult): Boolean? = when {
+        result.isSuccess -> true
+        result.isUnregisteredFailure -> false
+        else -> null
     }
 
     /** The hex form the table is keyed by. */

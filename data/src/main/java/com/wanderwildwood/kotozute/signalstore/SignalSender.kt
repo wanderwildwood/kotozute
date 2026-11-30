@@ -587,10 +587,7 @@ internal class SignalSender(
         val split = GroupSendState.split(targets, state) { id ->
             runCatching { contacts.isUnregistered(id.toString()) }.getOrDefault(false)
         }
-        Timber.i(
-            "signal group send: %s; %d one by one, %d not registered",
-            split.why, split.legacy.size, split.unregistered.size
-        )
+        Timber.i("signal group send: %s; %d one by one", split.why, split.legacy.size)
 
         // Needed only where there are endorsements to send with, by either route.
         val certificate = if (state != null && state.endorsementsExpireAt > 0L) {
@@ -1840,9 +1837,16 @@ internal class SignalSender(
      * callers mark each one; this is that, at the point both paths already inspect results.
      */
     private fun noteIfNotRegistered(result: SendMessageResult) {
-        if (!result.isUnregisteredFailure) return
-        runCatching { contacts.markUnregistered(result.address.serviceId.toString()) }
-            .onFailure { Timber.w(it, "signal send: could not note that they have left Signal") }
+        val who = result.address.serviceId.toString()
+        when (GroupSendState.registeredAfter(result)) {
+            // Reached, so registered: a mark from an earlier 404 no longer holds. Upstream
+            // clears it the same way on any sign of them (`Recipient.externalPush`).
+            true -> runCatching { contacts.markRegistered(who) }
+                .onFailure { Timber.w(it, "signal send: could not note that they are on Signal") }
+            false -> runCatching { contacts.markUnregistered(who) }
+                .onFailure { Timber.w(it, "signal send: could not note that they have left Signal") }
+            null -> Unit
+        }
     }
 
     /**
@@ -2475,6 +2479,7 @@ internal class SignalSender(
                 masterKey, members, sendState, message, ContentHint.RESENDABLE, targetSentAt,
                 GroupSendGuard.Delivery(), java.util.Collections.synchronizedSet(mutableSetOf<String>())
             )
+            results.forEach { noteIfNotRegistered(it) }
             val failedOnes = results.filterNot { it.isSuccess }
             if (failedOnes.size < results.size) Result.Sent(timestamp)
             else Result.Failed(SendFailure.NobodyReached(results.size))

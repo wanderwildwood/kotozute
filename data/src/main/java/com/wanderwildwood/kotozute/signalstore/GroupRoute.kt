@@ -2,7 +2,6 @@ package com.wanderwildwood.kotozute.signalstore
 
 import org.signal.core.models.ServiceId
 import org.whispersystems.signalservice.api.messages.SendMessageResult
-import org.whispersystems.signalservice.api.push.SignalServiceAddress
 import timber.log.Timber
 
 /**
@@ -103,7 +102,6 @@ internal class GroupRoute(private val io: Io) {
             results += io.legacy(legacy, senderKeyWent, delivery)
         }
 
-        results += split.unregistered.map { SendMessageResult.unregisteredFailure(SignalServiceAddress(it)) }
         transcriptRefused?.let { throw it }
         return results
     }

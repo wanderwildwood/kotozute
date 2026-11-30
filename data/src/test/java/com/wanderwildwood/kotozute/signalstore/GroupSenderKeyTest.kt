@@ -632,4 +632,89 @@ class GroupSenderKeyTest {
         assertFalse(kept.row!!.behind)
         assertNull(GroupSendState.refreshReason(kept.row!!, now))
     }
+
+    // --- two sends to one group --------------------------------------------------------------
+
+    /**
+     * Our key for one group and the record of who holds it, as the library's `sendGroupMessage`
+     * uses them: hand the current key to everybody not recorded, then record them
+     * (`markSenderKeySharedWith`), then encrypt with the current key. A rotation makes a new
+     * key and forgets the record. Consistent means everybody recorded really has the current
+     * key.
+     */
+    private class OurKey {
+        var generation = 0
+        val recorded = mutableSetOf<ServiceId>()
+        val has = mutableMapOf<ServiceId, Int>()
+
+        fun handOut(targets: List<ServiceId>): List<ServiceId> =
+            targets.filter { it !in recorded }.onEach { has[it] = generation }
+
+        fun record(given: List<ServiceId>) { recorded += given }
+
+        fun rotate() { generation++; recorded.clear() }
+
+        fun consistent(): Boolean = recorded.all { has[it] == generation }
+    }
+
+    @Test
+    fun `a rotation in one send cannot fall inside another send's hand-out`() {
+        val key = OurKey()
+        val group = "ab-two-sends"
+        val bHandedOut = java.util.concurrent.CountDownLatch(1)
+        val aRotated = java.util.concurrent.CountDownLatch(1)
+        var rotatedDuringB = true
+        // B hands the key out and, before recording who got it, gives A every chance to rotate.
+        val b = Thread {
+            GroupSendLocks.withGroup(group) {
+                val given = key.handOut(listOf(ada, tomas, wren))
+                bHandedOut.countDown()
+                rotatedDuringB = aRotated.await(300, TimeUnit.MILLISECONDS)
+                key.record(given)
+            }
+        }
+        // A finds our key too old and rotates it, then sends.
+        val a = Thread {
+            bHandedOut.await()
+            GroupSendLocks.withGroup(group) {
+                key.rotate()
+                aRotated.countDown()
+                key.record(key.handOut(listOf(ada, tomas, wren)))
+            }
+        }
+        b.start(); a.start()
+        b.join(5_000); a.join(5_000)
+        assertFalse("A rotated while B was between hand-out and record", rotatedDuringB)
+        assertTrue(key.consistent())
+        assertEquals(1, key.generation)
+        assertEquals(setOf(ada, tomas, wren), key.recorded)
+    }
+
+    @Test
+    fun `without the lock the same interleaving records a key nobody was given`() {
+        // The check above can fail: run the same two steps in the bad order, unlocked.
+        val key = OurKey()
+        val given = key.handOut(listOf(ada, tomas))
+        key.rotate()
+        key.record(given)
+        assertFalse(key.consistent())
+    }
+
+    @Test
+    fun `a send that waited while the group changed hands the key to nobody`() {
+        val decided = state()
+        assertTrue(GroupSendState.stillCurrent(decided, decided))
+        // Wren removed by a fetch while this send waited: newer revision, key rotated.
+        assertFalse(GroupSendState.stillCurrent(decided, decided.copy(revision = 8, members = decided.members - wren.toString())))
+        assertFalse(GroupSendState.stillCurrent(decided, decided.copy(seenRevision = 8)))
+        assertFalse(GroupSendState.stillCurrent(decided, decided.copy(isMember = false)))
+        assertFalse(GroupSendState.stillCurrent(decided, null))
+        // Then the route sends everybody one by one, and nobody by sender key.
+        val io = FakeIo()
+        GroupSendGuard.run { d ->
+            GroupRoute(io).send(GroupSendState.split(listOf(ada, tomas, wren), decided) { false }, false, d, mutableSetOf())
+        }
+        assertTrue(io.senderKeyCalls.isEmpty())
+        assertEquals(0, io.rotations)
+    }
 }

@@ -197,6 +197,18 @@ internal object GroupSendState {
         endorsementsExpireAt = 0L, endorsements = emptyMap(), seenRevision = g.revision
     )
 
+    /**
+     * Whether the group a send decided by ([decided]) is still the kept one once the send holds
+     * the group's lock: same distribution id and revision, still a member, not behind. Anything
+     * else and the key is not handed to anybody on [decided]'s members.
+     */
+    fun stillCurrent(decided: Stored, current: Stored?): Boolean =
+        current != null &&
+            current.distributionId == decided.distributionId &&
+            current.revision == decided.revision &&
+            current.isMember &&
+            !current.behind
+
     /** Whether our key is old enough to replace. Upstream's check in `GroupSendUtil`. */
     fun keyTooOld(createdAt: Long, now: Long): Boolean =
         createdAt != -1L && now - createdAt > SENDER_KEY_MAX_AGE_MS
@@ -264,6 +276,38 @@ internal object GroupSendState {
 
     internal fun joined(ids: Collection<String>): String = ids.joinToString("\n")
     internal fun parsed(text: String?): List<String> = text.orEmpty().lines().filter { it.isNotBlank() }
+}
+
+/**
+ * One lock per group, by the group's public identifier in hex ([GroupSendState.groupIdOf]),
+ * held across everything that hands out, records or replaces our sender key for that group:
+ * a whole send by sender key (the age check and rotation, the library's hand-out of the key,
+ * its `markSenderKeySharedWith`, the encryption), a resend that attaches the key, and the
+ * rotation when a fetch finds somebody gone or that we have left.
+ *
+ * Upstream gets the same from its job queue: a group's sends run one at a time on the thread's
+ * queue (`PushGroupSendJob`, queued per recipient), and `rotateOurKey` runs under the session
+ * lock. Without it, two sends to one group interleaved -- a rotation in one between the other's
+ * hand-out and its `markSenderKeySharedWith` (SignalServiceMessageSender `sendGroupMessage`) --
+ * recorded devices as holding a key they never got, and they could not read what followed.
+ *
+ * ⚠ **Lock order: a group's lock, then the store lock** ([ProtocolDatabase.lock], which is
+ * also libsignal's session lock). A group's lock is never taken with the store lock held, and
+ * one thread never holds two groups' locks. Reentrant, so a send that rotates, or a save
+ * that rotates, takes it again freely.
+ */
+internal object GroupSendLocks {
+    private val locks = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.locks.ReentrantLock>()
+
+    fun <T> withGroup(groupId: String, body: () -> T): T {
+        val lock = locks.computeIfAbsent(groupId) { java.util.concurrent.locks.ReentrantLock() }
+        lock.lock()
+        try {
+            return body()
+        } finally {
+            lock.unlock()
+        }
+    }
 }
 
 /**
@@ -342,7 +386,7 @@ internal class GroupSendStateStore(private val db: ProtocolDatabase) {
         endorsements: org.whispersystems.signalservice.api.groupsv2.ReceivedGroupSendEndorsements?,
         selfAci: String?,
         now: Long = System.currentTimeMillis()
-    ) = withStoreLock(db) {
+    ) = GroupSendLocks.withGroup(GroupSendState.groupIdOf(masterKey)) { withStoreLock(db) {
         val groupId = GroupSendState.groupIdOf(masterKey)
         val before = loadById(groupId)
         if (!GroupSendState.mayReplace(before, revision)) {
@@ -396,7 +440,7 @@ internal class GroupSendStateStore(private val db: ProtocolDatabase) {
         } finally {
             database.endTransaction()
         }
-    }
+    } }
 
     /**
      * The server says this account is not in the group, or the group has ended: nothing more
@@ -405,7 +449,7 @@ internal class GroupSendStateStore(private val db: ProtocolDatabase) {
      * thread is deleted too (`GroupTable.clearGroupDataIfLeftAndInactive`); forgetting sooner
      * only means one fresh key, never a member who cannot read.
      */
-    fun left(masterKey: ByteArray, selfAci: String?) = withStoreLock(db) {
+    fun left(masterKey: ByteArray, selfAci: String?) = GroupSendLocks.withGroup(GroupSendState.groupIdOf(masterKey)) { withStoreLock(db) {
         val stored = load(masterKey) ?: return@withStoreLock
         // Also one revision past what is kept: a fetch from before the removal, finishing after
         // this, may write its revision back (it is not older) but leaves the row behind and so
@@ -419,7 +463,7 @@ internal class GroupSendStateStore(private val db: ProtocolDatabase) {
             "DELETE FROM group_send_endorsement WHERE group_id = ?", arrayOf<Any?>(stored.groupId)
         )
         if (selfAci != null) rotate(stored.distributionId, selfAci)
-    }
+    } }
 
     /** The group changed, here or elsewhere: read it again before the next send. */
     fun markStale(masterKey: ByteArray) = withStoreLock(db) {
@@ -443,6 +487,10 @@ internal class GroupSendStateStore(private val db: ProtocolDatabase) {
     /**
      * Throws our key for this distribution away and forgets who held it, so the next send makes
      * a new one and hands it to everybody. Upstream's `SenderKeyUtil.rotateOurKey`.
+     *
+     * ⚠ Only with the group's lock held ([GroupSendLocks]): from [saved] and [left], which take
+     * it, and from a send, which holds it. A rotation inside another send's hand-out would
+     * leave devices recorded as holding a key they were never given.
      */
     fun rotate(distributionId: DistributionId, selfAci: String) = withStoreLock(db) {
         SignalSenderKeyStore(db).deleteAllFor(ServiceId.normalizeAddressName(selfAci), distributionId.asUuid())

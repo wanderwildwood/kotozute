@@ -203,6 +203,23 @@ internal class SignalSender(
         val entry = runCatching { messageLog.recall(recipient.toString(), sentTimestamp) }
             .getOrNull()
             ?: return Result.Failed(SendFailure.NoLongerHeld)
+        // With our key attached, under the group's lock: the key handed out and the record
+        // that they hold it must not straddle a rotation. See [GroupSendLocks].
+        val groupId = entry.groupId
+        return if (withSenderKey && groupId != null) {
+            GroupSendLocks.withGroup(GroupSendState.hex(groupId)) { resendEntry(recipient, sentTimestamp, entry, true) }
+        } else {
+            resendEntry(recipient, sentTimestamp, entry, withSenderKey)
+        }
+    }
+
+    /** [resend], once the entry is in hand. */
+    private fun resendEntry(
+        recipient: ServiceId,
+        sentTimestamp: Long,
+        entry: SignalMessageLog.Entry,
+        withSenderKey: Boolean
+    ): Result {
         val distributionId = if (withSenderKey) {
             entry.groupId?.let { id -> runCatching { GroupSendStateStore(db).loadByIdentifier(id) }.getOrNull() }
                 ?.distributionId
@@ -596,7 +613,7 @@ internal class SignalSender(
             null
         }
 
-        return GroupRoute(object : GroupRoute.Io {
+        val route = GroupRoute(object : GroupRoute.Io {
             override fun rotateIfOld() {
                 if (state != null) this@SignalSender.rotateIfOld(state)
             }
@@ -656,7 +673,22 @@ internal class SignalSender(
             }
 
             override fun markStale() = markGroupStale(masterKey)
-        }).send(split, senderKeyUsable = state != null && endorsements != null, delivery = delivery, bySenderKey = bySenderKey)
+        })
+        if (state == null) return route.send(split, senderKeyUsable = false, delivery = delivery, bySenderKey = bySenderKey)
+        // The whole send under the group's lock: the age check and any rotation, the library's
+        // hand-out of our key and its record of who now holds it, and the send itself. See
+        // [GroupSendLocks] for why, and for the lock order.
+        return GroupSendLocks.withGroup(GroupSendState.groupIdOf(masterKey)) {
+            // What was decided before the lock may have moved while waiting for it: a fetch that
+            // found somebody gone has rotated the key and changed the members. Then nobody is
+            // handed the key on this send's (older) list of members; it goes one by one.
+            val current = runCatching { GroupSendStateStore(db).load(masterKey) }.getOrNull()
+            val stillCurrent = GroupSendState.stillCurrent(state, current)
+            if (!stillCurrent) {
+                Timber.w("signal group send: the kept group changed while this send waited; one by one this time")
+            }
+            route.send(split, senderKeyUsable = endorsements != null && stillCurrent, delivery = delivery, bySenderKey = bySenderKey)
+        }
     }
 
     /**

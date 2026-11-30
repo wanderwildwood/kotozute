@@ -2621,17 +2621,29 @@ internal class SignalReceiver(
         val address = SignalProtocolAddress(sender, deviceId)
         val entry = runCatching { SignalMessageLog(db).recall(sender, sentTimestamp) }.getOrNull()
         val groups = GroupSendStateStore(db)
-        val state = entry?.groupId?.let { id -> runCatching { groups.loadByIdentifier(id) }.getOrNull() }
-        if (state == null) {
+        val kept = entry?.groupId?.let { id -> runCatching { groups.loadByIdentifier(id) }.getOrNull() }
+        if (kept == null) {
             Timber.w("signal retry: a sender-key message they could not read, from a group not kept; they get our keys again on the next sends")
             runCatching { protocol.aci().clearSenderKeySharedWith(listOf(address)) }
                 .onFailure { Timber.w(it, "signal retry: could not forget that they hold our keys") }
             return
         }
-        runCatching { groups.forgetShared(state.distributionId, address) }
+        runCatching { groups.forgetShared(kept.distributionId, address) }
             .onFailure { Timber.w(it, "signal retry: could not forget that they hold our key for the group") }
-        if (sender !in state.members) {
-            Timber.w("signal retry: they are no longer in the group; not sending it again")
+        // Membership as it is now, as upstream checks it (`ResendMessageJob`: "The target user
+        // is no longer in the group! Skipping message send."). A kept copy known to be behind
+        // is read again first; if it still cannot be trusted, nothing is sent -- a removed
+        // member must not be handed our key and the message on an old list's word.
+        val state = if (kept.behind || !kept.isMember) {
+            Timber.i("signal retry: the kept group is not current; reading it before sending anything again")
+            runCatching { SignalGroups(connection, accounts, contacts).fetchOutcome(kept.masterKey) }
+                .onFailure { Timber.w(it, "signal retry: could not read the group") }
+            runCatching { groups.load(kept.masterKey) }.getOrNull() ?: return
+        } else {
+            kept
+        }
+        if (!GroupSendState.mayResendTo(state, sender)) {
+            Timber.w("signal retry: they are not in the group as it now stands, or it could not be read; not sending it again")
             return
         }
         val outcome = runCatching { events.resendWithSenderKey(sender, sentTimestamp) }

@@ -650,6 +650,19 @@ class GroupSenderKeyTest {
         assertNull(GroupSendState.refreshReason(kept.row!!, now))
     }
 
+    // --- a retry receipt for a sender-key message ---------------------------------------------
+
+    @Test
+    fun `a retry receipt is answered only for a member of the group as it now stands`() {
+        assertTrue(GroupSendState.mayResendTo(state(), wren.toString()))
+        // Behind (Wren may have been removed on the primary): refused until it is read again.
+        assertFalse(GroupSendState.mayResendTo(state().copy(seenRevision = 8), wren.toString()))
+        assertFalse(GroupSendState.mayResendTo(state(stale = true), wren.toString()))
+        // Read again, without her: refused; we have left: refused.
+        assertFalse(GroupSendState.mayResendTo(state(members = listOf(self, ada, tomas)).copy(revision = 8), wren.toString()))
+        assertFalse(GroupSendState.mayResendTo(state(isMember = false), wren.toString()))
+    }
+
     // --- two sends to one group --------------------------------------------------------------
 
     /**

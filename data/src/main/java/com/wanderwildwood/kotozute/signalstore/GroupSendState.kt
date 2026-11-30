@@ -209,6 +209,14 @@ internal object GroupSendState {
             current.isMember &&
             !current.behind
 
+    /**
+     * Whether a message may be sent again, with our key, to [requester] who could not read it:
+     * only to a member of the group as it now stands. A copy [Stored.behind], or one that says
+     * we have left, does not say who that is, so it refuses.
+     */
+    fun mayResendTo(state: Stored, requester: String): Boolean =
+        !state.behind && state.isMember && requester in state.members
+
     /** Whether our key is old enough to replace. Upstream's check in `GroupSendUtil`. */
     fun keyTooOld(createdAt: Long, now: Long): Boolean =
         createdAt != -1L && now - createdAt > SENDER_KEY_MAX_AGE_MS

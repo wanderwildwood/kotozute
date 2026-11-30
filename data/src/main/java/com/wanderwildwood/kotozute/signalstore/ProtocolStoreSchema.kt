@@ -22,7 +22,7 @@ package com.wanderwildwood.kotozute.signalstore
  */
 internal object ProtocolStoreSchema {
 
-    const val VERSION = 45
+    const val VERSION = 46
 
     /**
      * One row, enforced. The account is a singleton and a second row would mean two identities
@@ -339,6 +339,27 @@ internal object ProtocolStoreSchema {
         ) STRICT;
     """
 
+    /**
+     * Copies of our own group sends that this account's other devices are still owed.
+     *
+     * A group send goes to the members first and then, as a sent transcript, to this account's
+     * other devices. When the members got it and the transcript was refused -- a rate limit, a
+     * blip -- the message is sent, and the other devices would never hear of it. The transcript
+     * is kept here, exactly as it would have gone, and sent later under the message's own
+     * timestamp, so a device that somehow has it already drops the copy. See [OwedTranscripts].
+     *
+     * Plaintext, like `message_log`, and in the same encrypted store for the same reason.
+     */
+    const val TRANSCRIPT_OWED = """
+        CREATE TABLE transcript_owed (
+          sent_timestamp INTEGER PRIMARY KEY,
+          content BLOB NOT NULL,
+          owed_since INTEGER NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          next_at INTEGER NOT NULL DEFAULT 0
+        ) STRICT;
+    """
+
     /** Order matters only in that account_identity is seeded after account exists. */
     val ALL = listOf(
         ACCOUNT,
@@ -368,7 +389,8 @@ internal object ProtocolStoreSchema {
         RECEIPT_OWED,
         UNFILED,
         CALL_OFFER,
-        HISTORY_TRANSFER
+        HISTORY_TRANSFER,
+        TRANSCRIPT_OWED
     )
 
     /**
@@ -1071,6 +1093,9 @@ internal object ProtocolStoreSchema {
          * `KeptCopies.afterFiled`). Its own step, not part of v43: a v43 store is already out
          * on a phone, and v43 will not run there again.
          */
+        /** A group send's copy for this account's other devices, when it is still owed. */
+        46 to listOf(TRANSCRIPT_OWED),
+
         /** The history a primary is transferring at linking. See [HISTORY_TRANSFER]. */
         45 to listOf(HISTORY_TRANSFER),
 

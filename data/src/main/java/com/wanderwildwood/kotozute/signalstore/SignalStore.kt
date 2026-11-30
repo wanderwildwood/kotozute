@@ -1174,8 +1174,26 @@ class SignalStore(private val context: Context) {
         }
         runCatching { log.abandonExpiredResends() }
             .onFailure { Timber.w(it, "signal retry: could not give up on the old ones") }
+        // The same two moments suit the copies of group sends this account's other devices
+        // are still owed: a batch arriving says the socket is back, and the periodic round
+        // reaches a phone nobody is writing to.
+        retryOwedTranscripts()
         return sent
     }
+
+    /**
+     * Sends this account's other devices the group-send transcripts they are still owed, under
+     * each message's original timestamp. See [OwedTranscripts]. Connects only when something
+     * is due, and never throws: what does not go stays owed.
+     *
+     * @return how many went.
+     */
+    fun retryOwedTranscripts(): Int = runCatching {
+        if (OwedTranscripts(database).due().isEmpty()) return@runCatching 0
+        connection.connect()
+        callSender().sendOwedTranscripts()
+    }.onFailure { Timber.w(it, "signal transcript: could not try the owed copies; they stay owed") }
+        .getOrDefault(0)
 
     /**
      * Tells every sender still owed a receipt that their message arrived.

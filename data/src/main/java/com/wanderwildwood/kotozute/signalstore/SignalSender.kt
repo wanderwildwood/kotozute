@@ -59,6 +59,9 @@ internal class SignalSender(
 
     private val messageLog by lazy { SignalMessageLog(db) }
 
+    /** Copies for this account's other devices still owed after a group send. */
+    private val owedTranscripts by lazy { OwedTranscripts(db) }
+
     /**
      * Throws away every session with somebody, on both identities, and our sender key with it.
      *
@@ -407,8 +410,9 @@ internal class SignalSender(
             .withViewOnce(viewOnce)
             .build()
 
-        return try {
-            val results = sender.sendDataMessage(
+        val groupIdentifier = groupIdentifierOf(masterKey)
+        val outcome = GroupSendGuard.run { delivery ->
+            sender.sendDataMessage(
                 members.map { SignalServiceAddress(it) },
                 members.map { sealedSender.accessFor(it.toString()) },
                 false,
@@ -419,8 +423,11 @@ internal class SignalSender(
                 // briefly said DEFAULT instead, which was honest and worse for the reader.
                 ContentHint.RESENDABLE,
                 message,
-                SignalServiceMessageSender.LegacyGroupEvents.EMPTY,
-                null,
+                // ⚠ Not EMPTY: these say who the message reached as each member completes, so
+                // a throw after that -- the transcript to this account's other devices, which
+                // the library sends last -- is not mistaken for a send that never left.
+                delivery,
+                delivery,
                 null,
                 // urgent. The server uses this to decide whether to wake a dozing
                 // recipient with a high-priority push. Sent non-urgent, an ordinary
@@ -429,38 +436,139 @@ internal class SignalSender(
                 // somebody would say the message never arrived.
                 true
             )
-            val groupIdentifier = groupIdentifierOf(masterKey)
-            results.forEach { rememberSend(it, timestamp, groupIdentifier, ContentHint.RESENDABLE) }
-            results.forEach { noteIfNotRegistered(it) }
-            val failed = results.filterNot { it.isSuccess }
-            when {
-                failed.isEmpty() -> {
-                    Timber.i("signal send: delivered to %d group members ts=%d", results.size, timestamp)
-                    Result.Sent(timestamp)
+        }
+        return try {
+            when (outcome) {
+                is GroupSendGuard.Outcome.Finished -> {
+                    val results = outcome.results
+                    results.forEach { rememberSend(it, timestamp, groupIdentifier, ContentHint.RESENDABLE) }
+                    results.forEach { noteIfNotRegistered(it) }
+                    val failed = results.filterNot { it.isSuccess }
+                    when {
+                        failed.isEmpty() -> {
+                            Timber.i("signal send: delivered to %d group members ts=%d", results.size, timestamp)
+                            Result.Sent(timestamp)
+                        }
+                        // ⚠ Some got it. That is a **sent** message, and calling it a failure
+                        // threw it away: the caller above turns Failed into an exception, which
+                        // happens before the sender's own copy is filed -- so a message that
+                        // reached nine of ten people vanished from the thread of the one person
+                        // who wrote it, while the nine sat looking at it. Retyping it then
+                        // delivers it twice to all nine.
+                        //
+                        // Signal keeps the message and records per-recipient status. This app
+                        // has no per-recipient column, so it keeps the message and says who was
+                        // missed, which is the part a reader can act on.
+                        failed.size < results.size -> {
+                            Timber.w(
+                                "signal send: reached %d of %d group members ts=%d; missed %s",
+                                results.size - failed.size, results.size, timestamp,
+                                failed.joinToString { describe(it).toString() }
+                            )
+                            Result.Sent(timestamp)
+                        }
+                        else -> Result.Failed(SendFailure.NobodyReached(results.size))
+                    }
                 }
-                // ⚠ Some got it. That is a **sent** message, and calling it a failure threw it
-                // away: the caller above turns Failed into an exception, which happens before
-                // the sender's own copy is filed -- so a message that reached nine of ten
-                // people vanished from the thread of the one person who wrote it, while the
-                // nine sat looking at it. Retyping it then delivers it twice to all nine.
-                //
-                // Signal keeps the message and records per-recipient status. This app has no
-                // per-recipient column, so it keeps the message and says who was missed, which
-                // is the part a reader can act on.
-                failed.size < results.size -> {
+                // ⚠ **Thrown after members had it is a sent message.** The library sends to
+                // the members, then the transcript to this account's other devices, and a
+                // refusal of the second -- a rate limit, typically -- came out of here exactly
+                // like a send that never left: "Nothing was sent", while the members were
+                // reading it, and "send again" gave each of them a second copy. The guard the
+                // one-to-one send has had since 1.35.47 ([Delivery]), with the part it could
+                // not do there: the transcript is kept and sent later, under this timestamp.
+                is GroupSendGuard.Outcome.ReachedThenThrew -> {
+                    outcome.results.forEach { rememberSend(it, timestamp, groupIdentifier, ContentHint.RESENDABLE) }
+                    outcome.results.forEach { noteIfNotRegistered(it) }
                     Timber.w(
-                        "signal send: reached %d of %d group members ts=%d; missed %s",
-                        results.size - failed.size, results.size, timestamp,
-                        failed.joinToString { describe(it).toString() }
+                        outcome.failure, "signal send: reached %d of %d group members ts=%d, then threw %s",
+                        outcome.reached.size, members.size, timestamp,
+                        if (outcome.membersDone) "sending the copy for this account's other devices"
+                        else "while sending to the members"
                     )
+                    oweTranscript(timestamp, outcome.reached, retryAfterOf(outcome.failure))
                     Result.Sent(timestamp)
                 }
-                else -> Result.Failed(SendFailure.NobodyReached(results.size))
+                is GroupSendGuard.Outcome.Threw -> {
+                    Timber.w(outcome.failure, "signal send: group send threw")
+                    failed(outcome.failure)
+                }
             }
         } catch (t: Throwable) {
             Timber.w(t, "signal send: group send threw")
             failed(t)
         }
+    }
+
+    /**
+     * Keeps the transcript of a group send for this account's other devices, to be sent by
+     * [sendOwedTranscripts]. Nothing is kept when the account has no other device to tell.
+     * Best effort: the message itself has gone either way.
+     */
+    private fun oweTranscript(timestamp: Long, reached: List<SendMessageResult>, retryAfterMs: Long?) {
+        runCatching {
+            if (!protocol.isMultiDevice()) return@runCatching
+            val sent = reached.firstNotNullOfOrNull { it.success?.content?.orElse(null) } ?: run {
+                Timber.w("signal transcript: no sent content to describe; the other devices miss this one")
+                return@runCatching
+            }
+            val now = System.currentTimeMillis()
+            val transcript = OwedTranscripts.transcriptOf(
+                sent, timestamp,
+                reached.map { r ->
+                    val id = r.address.serviceId
+                    id.toByteString() to pniIdentityKeyOf(id)
+                },
+                now,
+                randomPadding()
+            ) ?: return@runCatching
+            owedTranscripts.owe(timestamp, transcript, now, retryAfterMs)
+            Timber.i("signal transcript: owed to this account's other devices for ts=%d", timestamp)
+        }.onFailure { Timber.w(it, "signal transcript: could not keep the copy for the other devices") }
+    }
+
+    /**
+     * For a member known only by phone-number identity, the identity key the transcript names
+     * them with, as the library's own transcript does; null for everyone else.
+     */
+    private fun pniIdentityKeyOf(id: ServiceId): okio.ByteString? {
+        if (id !is ServiceId.PNI) return null
+        return runCatching {
+            protocol.aci().getIdentity(id.toProtocolAddress(SignalServiceAddress.DEFAULT_DEVICE_ID))
+                ?.publicKey?.serialize()
+                ?.let { okio.ByteString.of(*it) }
+        }.getOrNull()
+    }
+
+    /** As the library pads a sync message: up to 512 random bytes. */
+    private fun randomPadding(): okio.ByteString {
+        val random = java.security.SecureRandom()
+        val bytes = ByteArray(1 + random.nextInt(512))
+        random.nextBytes(bytes)
+        return okio.ByteString.of(*bytes)
+    }
+
+    /**
+     * Sends this account's other devices the transcripts still owed to them, under each
+     * message's original timestamp. A refusal puts the rest off: the server is saying to wait,
+     * and asking again for each one would only be refused again.
+     *
+     * @return how many went.
+     */
+    fun sendOwedTranscripts(now: Long = System.currentTimeMillis()): Int {
+        val owed = runCatching { owedTranscripts.due(now) }
+            .onFailure { Timber.w(it, "signal transcript: could not read what is owed") }
+            .getOrDefault(emptyList())
+        val went = OwedTranscripts.retry(
+            owed,
+            otherDevices = { runCatching { protocol.isMultiDevice() }.getOrDefault(true) },
+            send = { content, sentAt -> sender.sendSyncMessage(content, false, Optional.of(sentAt)).isSuccess },
+            settled = { runCatching { owedTranscripts.settled(it) } },
+            failedAgain = { entry, retryAfterMs -> runCatching { owedTranscripts.failedAgain(entry, now, retryAfterMs) } }
+        )
+        runCatching { owedTranscripts.abandonExpired(now) }
+        if (owed.isNotEmpty()) Timber.i("signal transcript: %d of %d owed copy(ies) went", went, owed.size)
+        return went
     }
 
     /**
@@ -2349,6 +2457,28 @@ internal class SignalSender(
          * the same thing in two different ways about one situation is worse than hearing it
          * twice.
          */
+        /**
+         * How long the server said to wait, from a rate limit or a proof request anywhere in
+         * the cause chain, or null where it did not say.
+         */
+        internal fun retryAfterOf(t: Throwable): Long? =
+            generateSequence(t) { it.cause }.take(8).firstNotNullOfOrNull { c ->
+                when (c) {
+                    is org.whispersystems.signalservice.api.push.exceptions.RateLimitException ->
+                        c.retryAfterMilliseconds.orElse(null)
+                    is org.whispersystems.signalservice.api.push.exceptions.ProofRequiredException ->
+                        c.retryAfterSeconds * 1000L
+                    else -> null
+                }
+            }
+
+        /** The server saying to slow down, in either form. */
+        internal fun isRateLimit(t: Throwable): Boolean =
+            generateSequence(t) { it.cause }.take(8).any {
+                it is org.whispersystems.signalservice.api.push.exceptions.RateLimitException ||
+                    it is org.whispersystems.signalservice.api.push.exceptions.ProofRequiredException
+            }
+
         internal fun explain(t: Throwable): SendFailure = when (t) {
             // Already decided, by the gate in front of the sender; see [sender].
             is SendRefused -> t.failure

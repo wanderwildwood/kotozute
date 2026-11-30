@@ -74,10 +74,18 @@ class EnvelopeSchemaUpgradeTest {
 
     @Test
     fun `v45 only adds the history transfer table, and touches no envelope`() {
-        assertEquals(45, ProtocolStoreSchema.VERSION)
+        assertEquals(true, ProtocolStoreSchema.VERSION >= 45)
         assertEquals(listOf(ProtocolStoreSchema.HISTORY_TRANSFER), ProtocolStoreSchema.MIGRATIONS[45])
         assertEquals(true, ProtocolStoreSchema.HISTORY_TRANSFER in ProtocolStoreSchema.ALL)
         assertEquals(emptyList<String>(), addedAt(45))
+    }
+
+    @Test
+    fun `v46 only adds the owed transcript table, and touches no envelope`() {
+        assertEquals(46, ProtocolStoreSchema.VERSION)
+        assertEquals(listOf(ProtocolStoreSchema.TRANSCRIPT_OWED), ProtocolStoreSchema.MIGRATIONS[46])
+        assertEquals(true, ProtocolStoreSchema.TRANSCRIPT_OWED in ProtocolStoreSchema.ALL)
+        assertEquals(emptyList<String>(), addedAt(46))
     }
 
     @Test

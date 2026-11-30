@@ -264,6 +264,12 @@ interface SignalEvents {
      */
     fun resend(to: String, sentTimestamp: Long): Resend = Resend.TRY_AGAIN
 
+    /**
+     * The same, for a group message sent by sender key: our key for the group goes with it, as
+     * upstream's `ResendMessageJob` attaches one when it is given a distribution id.
+     */
+    fun resendWithSenderKey(to: String, sentTimestamp: Long): Resend = resend(to, sentTimestamp)
+
     /** How a resend went, and so what the caller owes the person who asked for it. */
     enum class Resend {
         /** It reached the server for them. Nothing is owed. */

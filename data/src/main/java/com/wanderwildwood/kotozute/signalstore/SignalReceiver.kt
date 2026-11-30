@@ -2518,9 +2518,13 @@ internal class SignalReceiver(
                 return
             }
             val ratchetKey = error.ratchetKey.orElse(null) ?: run {
-                // Without it there is no way to tell which session they mean, and archiving
-                // on a guess is how a working conversation gets broken.
-                Timber.w("signal retry: a retry receipt with no ratchet key; leaving the session alone")
+                // No ratchet key means the message they could not read was a sender-key one:
+                // upstream's `handleRetryReceipt` sends exactly these to
+                // `handleSenderKeyRetryReceipt`. The session is left alone -- without a key
+                // there is no way to tell which session they mean, and archiving on a guess is
+                // how a working conversation gets broken -- and our group key is handed to
+                // that device again with the message.
+                senderKeyRetry(sender, deviceId, error.timestamp)
                 return
             }
             val address = SignalProtocolAddress(sender, deviceId)
@@ -2580,6 +2584,56 @@ internal class SignalReceiver(
             // one brings us back here -- but the delay is real and belongs in the log rather
             // than passing as routine.
             Timber.w(it, "signal retry: could not act on a retry receipt; the next receipt returns here")
+        }
+    }
+
+    /**
+     * A device could not read one of our sender-key group messages. Upstream's
+     * `handleSenderKeyRetryReceipt`:
+     *
+     * - forget that this one device holds our key for that group
+     *   (`senderKeyShared.delete(distributionId, setOf(requesterAddress))`), so it is handed
+     *   the key again;
+     * - if the message is still kept and they are still a member, send it to them again, one
+     *   to one, with our key attached (`ResendMessageJob` with a distribution id).
+     *
+     * Where upstream finds the group from its message table, this app finds it from the
+     * message log entry's group identifier, which is the only record of which group it was.
+     * With no entry, or no kept group, it cannot tell which key they lack, so it forgets that
+     * the device holds any of ours: every group's next send hands it the key. Upstream sends a
+     * lone distribution message in that case (`SenderKeyDistributionSendJob`), which needs the
+     * group this app no longer knows.
+     */
+    private fun senderKeyRetry(sender: String, deviceId: Int, sentTimestamp: Long) {
+        val address = SignalProtocolAddress(sender, deviceId)
+        val entry = runCatching { SignalMessageLog(db).recall(sender, sentTimestamp) }.getOrNull()
+        val groups = GroupSendStateStore(db)
+        val state = entry?.groupId?.let { id -> runCatching { groups.loadByIdentifier(id) }.getOrNull() }
+        if (state == null) {
+            Timber.w("signal retry: a sender-key message they could not read, from a group not kept; they get our keys again on the next sends")
+            runCatching { protocol.aci().clearSenderKeySharedWith(listOf(address)) }
+                .onFailure { Timber.w(it, "signal retry: could not forget that they hold our keys") }
+            return
+        }
+        runCatching { groups.forgetShared(state.distributionId, address) }
+            .onFailure { Timber.w(it, "signal retry: could not forget that they hold our key for the group") }
+        if (sender !in state.members) {
+            Timber.w("signal retry: they are no longer in the group; not sending it again")
+            return
+        }
+        val outcome = runCatching { events.resendWithSenderKey(sender, sentTimestamp) }
+            .onFailure { Timber.w(it, "signal retry: sending it again with our key threw") }
+            .getOrDefault(SignalEvents.Resend.TRY_AGAIN)
+        when (outcome) {
+            SignalEvents.Resend.SENT -> Timber.i("signal retry: sent a group message again, with our key, for a device that could not read it")
+            SignalEvents.Resend.GIVE_UP -> Timber.w("signal retry: the server refused the resend; not keeping it owed")
+            SignalEvents.Resend.TRY_AGAIN -> {
+                // Owed as any resend is. The later attempt goes without the key, but the key
+                // is no longer marked as theirs, so the group's next send hands it over.
+                Timber.w("signal retry: could not send the group message again; will keep trying")
+                runCatching { SignalMessageLog(db).markResendOwed(sender, sentTimestamp) }
+                    .onFailure { Timber.w(it, "signal retry: could not note that a resend is owed") }
+            }
         }
     }
 

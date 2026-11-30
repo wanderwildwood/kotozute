@@ -191,15 +191,40 @@ internal class SignalSender(
      * without it the message stayed lost and the promise in ContentHint.RESENDABLE was one
      * this app could not keep.
      */
-    fun resend(recipient: ServiceId, sentTimestamp: Long): Result {
+    fun resend(
+        recipient: ServiceId,
+        sentTimestamp: Long,
+        /**
+         * Attach our sender key for the entry's group, for a device that could not read a
+         * sender-key message. Upstream's `ResendMessageJob` with a distribution id.
+         */
+        withSenderKey: Boolean = false
+    ): Result {
         val entry = runCatching { messageLog.recall(recipient.toString(), sentTimestamp) }
             .getOrNull()
             ?: return Result.Failed(SendFailure.NoLongerHeld)
+        val distributionId = if (withSenderKey) {
+            entry.groupId?.let { id -> runCatching { GroupSendStateStore(db).loadByIdentifier(id) }.getOrNull() }
+                ?.distributionId
+        } else {
+            null
+        }
+        // Built once, before the first attempt: the key handed out is the key now held, made
+        // when there is none, as upstream's `OutgoingContent.senderKeyDistributionMessage`.
+        val content = distributionId?.let { dist ->
+            runCatching {
+                val distribution = sender.getOrCreateNewGroupSession(dist)
+                entry.content.newBuilder()
+                    .senderKeyDistributionMessage(okio.ByteString.of(*distribution.serialize()))
+                    .build()
+            }.onFailure { Timber.w(it, "signal retry: could not attach our group key; sending without it") }
+                .getOrNull()
+        } ?: entry.content
         fun attempt() = sender.resendContent(
             SignalServiceAddress(recipient),
             sealedSender.accessFor(recipient.toString()),
             sentTimestamp,
-            entry.content,
+            content,
             // ⚠ What the original said, not a constant. The hint tells a recipient what to do
             // when they cannot read a message -- show an error now, show nothing and wait for
             // a resend, or need no error at all -- and this asserted `RESENDABLE` whatever had
@@ -233,6 +258,16 @@ internal class SignalSender(
             }
             if (result.isSuccess) {
                 Timber.i("signal retry: sent a message again for somebody who could not read it")
+                // They hold our key now, on each device the resend reached: upstream's
+                // `markSenderKeySharedWith` after a resend with a distribution id.
+                if (distributionId != null && content !== entry.content) {
+                    runCatching {
+                        protocol.aci().markSenderKeySharedWith(
+                            distributionId,
+                            result.success.devices.map { recipient.toProtocolAddress(it) }
+                        )
+                    }.onFailure { Timber.w(it, "signal retry: could not note that they hold our key") }
+                }
                 Result.Sent(sentTimestamp)
             } else {
                 failed(result)

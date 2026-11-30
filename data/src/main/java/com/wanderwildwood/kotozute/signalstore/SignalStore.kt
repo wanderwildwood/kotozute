@@ -1146,13 +1146,13 @@ class SignalStore(private val context: Context) {
     /**
      * Sends something again for a recipient who could not read it. See [SignalSender.resend].
      */
-    fun resend(recipient: String, sentTimestamp: Long): SignalEvents.Resend {
+    fun resend(recipient: String, sentTimestamp: Long, withSenderKey: Boolean = false): SignalEvents.Resend {
         val serviceId = org.signal.core.models.ServiceId.parseOrNull(recipient)
             ?: return SignalEvents.Resend.GIVE_UP
         val result = SignalSender(
             SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT, account, database,
             SignalDataStore(database, account), connection, contacts
-        ).resend(serviceId, sentTimestamp)
+        ).resend(serviceId, sentTimestamp, withSenderKey)
         return when {
             result is SignalSender.Result.Sent -> SignalEvents.Resend.SENT
             result is SignalSender.Result.Failed && result.network -> SignalEvents.Resend.TRY_AGAIN
@@ -2944,6 +2944,9 @@ class SignalStore(private val context: Context) {
 
         override fun resend(to: String, sentTimestamp: Long): SignalEvents.Resend =
             this@SignalStore.resend(to, sentTimestamp)
+
+        override fun resendWithSenderKey(to: String, sentTimestamp: Long): SignalEvents.Resend =
+            this@SignalStore.resend(to, sentTimestamp, withSenderKey = true)
 
         override fun retryOwedResends(): Int = this@SignalStore.retryOwedResends()
     }

@@ -1,0 +1,323 @@
+package com.wanderwildwood.kotozute.signalstore
+
+import org.signal.core.models.ServiceId
+import org.whispersystems.signalservice.api.push.DistributionId
+import timber.log.Timber
+import java.util.concurrent.TimeUnit
+
+/**
+ * What a group send knows about a group without asking the server, and the rules for when it
+ * has to ask anyway, for when our sender key is rotated, and for who goes by sender key.
+ *
+ * The rules are upstream's, from `GroupSendUtil.sendMessage`, `GroupTable.update` and
+ * `SenderKeyUtil`; each is named where it is used. They are here, apart from the SQL in
+ * [GroupSendStateStore] and the sending in [SignalSender], so they can be tested without a
+ * database or a network.
+ */
+internal object GroupSendState {
+
+    /**
+     * How old our sender key for a group may get before it is replaced: upstream's
+     * `RemoteConfig.senderKeyMaxAge`, whose default is fourteen days (capped at ninety). This
+     * app has no remote config, so the default is the value.
+     */
+    val SENDER_KEY_MAX_AGE_MS = TimeUnit.DAYS.toMillis(14)
+
+    /**
+     * Endorsements are refreshed when they expire within this: upstream's
+     * `groupSendEndorsementExpiration - TimeUnit.HOURS.toMillis(2) < System.currentTimeMillis()`.
+     */
+    val ENDORSEMENT_MARGIN_MS = TimeUnit.HOURS.toMillis(2)
+
+    /** One group as the last fetch left it. Service ids are the canonical strings. */
+    data class Stored(
+        /** The group's public identifier, hex. See [ProtocolStoreSchema.GROUP_SEND_STATE]. */
+        val groupId: String,
+        val masterKey: ByteArray,
+        val distributionId: DistributionId,
+        val revision: Int,
+        /** Members by ACI, this account included, as the group's state lists them. */
+        val members: List<String>,
+        val admins: Set<String>,
+        val announcementOnly: Boolean,
+        val isMember: Boolean,
+        val stale: Boolean,
+        /** 0 when there are none. */
+        val endorsementsExpireAt: Long,
+        /** Serialized `GroupSendEndorsement` by member ACI. */
+        val endorsements: Map<String, ByteArray>
+    )
+
+    /**
+     * Why this group has to be read from the server again before a send, or null when the
+     * stored copy will do.
+     *
+     * Upstream's three endorsement checks (`GroupSendUtil.sendMessage`): no expiration set,
+     * expired or expiring within two hours, or any member missing one. Plus the two that come
+     * from this app keeping its copy outside a group table that is updated as changes arrive:
+     * a newer revision has been seen ([Stored.stale]), or the server last said we are not in
+     * the group.
+     */
+    fun refreshReason(s: Stored, now: Long): String? = when {
+        s.stale -> "a newer revision was seen"
+        !s.isMember -> "the server last said this account was not in it"
+        s.endorsementsExpireAt == 0L -> "no group send endorsements"
+        s.endorsementsExpireAt - ENDORSEMENT_MARGIN_MS < now -> "the endorsements expire within two hours"
+        s.members.any { it !in s.endorsements } -> "a member has no endorsement"
+        else -> null
+    }
+
+    /** Whether our key is old enough to replace. Upstream's check in `GroupSendUtil`. */
+    fun keyTooOld(createdAt: Long, now: Long): Boolean =
+        createdAt != -1L && now - createdAt > SENDER_KEY_MAX_AGE_MS
+
+    /**
+     * Who left between two states of a group. Upstream rotates our key when this is not empty
+     * (`GroupTable.update`: "members were removed from group ... Rotating the DistributionId"),
+     * so somebody who has left cannot read what is sent after they go.
+     */
+    fun removed(before: List<String>, after: List<String>): Set<String> = before.toSet() - after.toSet()
+
+    /**
+     * How one send is split. [unregistered] are not sent to at all and come back as
+     * unregistered failures, as upstream's `unregisteredTargets` do.
+     */
+    data class Split(
+        val senderKey: List<ServiceId>,
+        val legacy: List<ServiceId>,
+        val unregistered: List<ServiceId>,
+        val why: String
+    )
+
+    /**
+     * Upstream's choice of sender-key and legacy targets, from `GroupSendUtil.sendMessage`:
+     *
+     * - no stored state (or the switch forcing the old way) -- everybody legacy;
+     * - no usable endorsements -- everybody legacy ("No group send endorsements, using legacy");
+     * - otherwise a target goes by sender key when it has an endorsement, is an ACI and is a
+     *   member of the group as stored; anybody else legacy;
+     * - fewer than two sender-key targets -- everybody legacy ("Too few sender-key-capable
+     *   users"), because a multi-recipient send to one person costs a distribution message and
+     *   buys nothing.
+     *
+     * Unregistered targets are taken out first, when there is state to send by at all; with no
+     * state this is today's send exactly, which is the point of the switch.
+     */
+    fun split(targets: List<ServiceId>, state: Stored?, isUnregistered: (ServiceId) -> Boolean): Split {
+        if (state == null) return Split(emptyList(), targets, emptyList(), "no stored group state")
+        val unregistered = targets.filter(isUnregistered)
+        val registered = targets - unregistered.toSet()
+        if (state.endorsementsExpireAt == 0L || state.endorsements.isEmpty()) {
+            return Split(emptyList(), registered, unregistered, "no group send endorsements")
+        }
+        val members = state.members.toSet()
+        val (senderKey, legacy) = registered.partition { target ->
+            target is ServiceId.ACI && target.toString() in members && target.toString() in state.endorsements
+        }
+        if (senderKey.size < 2) {
+            return Split(emptyList(), registered, unregistered, "too few sender-key-capable members (${senderKey.size})")
+        }
+        return Split(senderKey, legacy, unregistered, "sender key for ${senderKey.size} of ${targets.size}")
+    }
+
+    /** The hex form the table is keyed by. */
+    fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
+
+    /** The group's public identifier, from its master key. */
+    fun groupIdOf(masterKey: ByteArray): String = hex(
+        org.signal.libsignal.zkgroup.groups.GroupSecretParams
+            .deriveFromMasterKey(org.signal.libsignal.zkgroup.groups.GroupMasterKey(masterKey))
+            .publicParams
+            .groupIdentifier
+            .serialize()
+    )
+
+    internal fun joined(ids: Collection<String>): String = ids.joinToString("\n")
+    internal fun parsed(text: String?): List<String> = text.orEmpty().lines().filter { it.isNotBlank() }
+}
+
+/**
+ * The SQL behind [GroupSendState], in the protocol store beside the sender keys it governs, so
+ * the bookkeeping for one key and the key itself are under the same lock.
+ */
+internal class GroupSendStateStore(private val db: ProtocolDatabase) {
+
+    fun load(masterKey: ByteArray): GroupSendState.Stored? = loadById(GroupSendState.groupIdOf(masterKey))
+
+    /** By public identifier, for a retry receipt that knows only that. */
+    fun loadByIdentifier(groupIdentifier: ByteArray): GroupSendState.Stored? =
+        loadById(GroupSendState.hex(groupIdentifier))
+
+    private fun loadById(groupId: String): GroupSendState.Stored? = withStoreLock(db) {
+        val row = db.readableDatabase.rawQuery(
+            """
+            SELECT master_key, distribution_id, revision, members, admins, announcement_only,
+                   is_member, stale, endorsements_expiration
+            FROM group_send_state WHERE group_id = ?
+            """.trimIndent(),
+            arrayOf(groupId)
+        ).use { c ->
+            if (!c.moveToFirst()) return@withStoreLock null
+            GroupSendState.Stored(
+                groupId = groupId,
+                masterKey = c.getBlob(0),
+                distributionId = DistributionId.from(c.getString(1)),
+                revision = c.getInt(2),
+                members = GroupSendState.parsed(c.getString(3)),
+                admins = GroupSendState.parsed(c.getString(4)).toSet(),
+                announcementOnly = c.getInt(5) != 0,
+                isMember = c.getInt(6) != 0,
+                stale = c.getInt(7) != 0,
+                endorsementsExpireAt = c.getLong(8),
+                endorsements = emptyMap()
+            )
+        }
+        val endorsements = db.readableDatabase.rawQuery(
+            "SELECT aci, endorsement FROM group_send_endorsement WHERE group_id = ?",
+            arrayOf(groupId)
+        ).use { c ->
+            val map = mutableMapOf<String, ByteArray>()
+            while (c.moveToNext()) map[c.getString(0)] = c.getBlob(1)
+            map
+        }
+        row.copy(endorsements = endorsements)
+    }
+
+    /**
+     * Keeps what a fetch of the group said, after a fetch.
+     *
+     * [endorsements] null means the fetch brought none (or they would not verify). Then, as
+     * upstream's `GroupTable.update` does, endorsements already held are kept -- unless
+     * members came or went, when they no longer describe the group and are cleared, with the
+     * expiration, so the next send asks again.
+     *
+     * A member gone rotates our key for the group: upstream's `SenderKeyUtil.rotateOurKey` in
+     * the same place. [selfAci] is whose key that is.
+     */
+    fun saved(
+        masterKey: ByteArray,
+        revision: Int,
+        members: List<String>,
+        admins: Set<String>,
+        announcementOnly: Boolean,
+        endorsements: org.whispersystems.signalservice.api.groupsv2.ReceivedGroupSendEndorsements?,
+        selfAci: String?,
+        now: Long = System.currentTimeMillis()
+    ) = withStoreLock(db) {
+        val groupId = GroupSendState.groupIdOf(masterKey)
+        val before = loadById(groupId)
+        val distributionId = before?.distributionId ?: DistributionId.create()
+        val removed = before?.let { GroupSendState.removed(it.members, members) }.orEmpty()
+        val added = before?.let { members.toSet() - it.members.toSet() }.orEmpty()
+        val database = db.writableDatabase
+        database.beginTransaction()
+        try {
+            val keepOld = endorsements == null && removed.isEmpty() && added.isEmpty()
+            val expiration = when {
+                endorsements != null -> endorsements.expirationMs
+                keepOld -> before?.endorsementsExpireAt ?: 0L
+                else -> 0L
+            }
+            database.execSQL(
+                """
+                INSERT INTO group_send_state (group_id, master_key, distribution_id, revision, members,
+                  admins, announcement_only, is_member, stale, endorsements_expiration, fetched_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)
+                ON CONFLICT(group_id) DO UPDATE SET
+                  revision = excluded.revision, members = excluded.members, admins = excluded.admins,
+                  announcement_only = excluded.announcement_only, is_member = 1, stale = 0,
+                  endorsements_expiration = excluded.endorsements_expiration,
+                  fetched_at = excluded.fetched_at
+                """.trimIndent(),
+                arrayOf<Any?>(
+                    groupId, masterKey, distributionId.toString(), revision,
+                    GroupSendState.joined(members), GroupSendState.joined(admins),
+                    if (announcementOnly) 1 else 0, expiration, now
+                )
+            )
+            if (!keepOld) {
+                database.execSQL("DELETE FROM group_send_endorsement WHERE group_id = ?", arrayOf<Any?>(groupId))
+            }
+            endorsements?.endorsements?.forEach { (aci, endorsement) ->
+                database.execSQL(
+                    "INSERT OR REPLACE INTO group_send_endorsement (group_id, aci, endorsement) VALUES (?, ?, ?)",
+                    arrayOf<Any?>(groupId, aci.toString(), endorsement.serialize())
+                )
+            }
+            if (removed.isNotEmpty() && selfAci != null) {
+                Timber.i("signal sender key: %d member(s) left a group; rotating our key for it", removed.size)
+                rotate(distributionId, selfAci)
+            }
+            database.setTransactionSuccessful()
+        } finally {
+            database.endTransaction()
+        }
+    }
+
+    /**
+     * The server says this account is not in the group, or the group has ended: nothing more
+     * is sent to it, so our key for it and the record of who holds that key go. If we are added
+     * back, a new key is made and handed out on the first send. Upstream keeps them until the
+     * thread is deleted too (`GroupTable.clearGroupDataIfLeftAndInactive`); forgetting sooner
+     * only means one fresh key, never a member who cannot read.
+     */
+    fun left(masterKey: ByteArray, selfAci: String?) = withStoreLock(db) {
+        val stored = load(masterKey) ?: return@withStoreLock
+        db.writableDatabase.execSQL(
+            "UPDATE group_send_state SET is_member = 0, endorsements_expiration = 0 WHERE group_id = ?",
+            arrayOf<Any?>(stored.groupId)
+        )
+        db.writableDatabase.execSQL(
+            "DELETE FROM group_send_endorsement WHERE group_id = ?", arrayOf<Any?>(stored.groupId)
+        )
+        if (selfAci != null) rotate(stored.distributionId, selfAci)
+    }
+
+    /** The group changed, here or elsewhere: read it again before the next send. */
+    fun markStale(masterKey: ByteArray) = withStoreLock(db) {
+        db.writableDatabase.execSQL(
+            "UPDATE group_send_state SET stale = 1 WHERE group_id = ?",
+            arrayOf<Any?>(GroupSendState.groupIdOf(masterKey))
+        )
+    }
+
+    /** A message showed the group at [revision]; anything older here is now stale. */
+    fun sawRevision(masterKey: ByteArray, revision: Int) = withStoreLock(db) {
+        db.writableDatabase.execSQL(
+            "UPDATE group_send_state SET stale = 1 WHERE group_id = ? AND revision < ?",
+            arrayOf<Any?>(GroupSendState.groupIdOf(masterKey), revision)
+        )
+    }
+
+    /**
+     * Throws our key for this distribution away and forgets who held it, so the next send makes
+     * a new one and hands it to everybody. Upstream's `SenderKeyUtil.rotateOurKey`.
+     */
+    fun rotate(distributionId: DistributionId, selfAci: String) = withStoreLock(db) {
+        SignalSenderKeyStore(db).deleteAllFor(ServiceId.normalizeAddressName(selfAci), distributionId.asUuid())
+        db.writableDatabase.execSQL(
+            "DELETE FROM sender_key_shared WHERE distribution_id = ${distributionId.asUuid().toSqlBlobLiteral()}"
+        )
+    }
+
+    /**
+     * Forgets that these devices hold our key for this one distribution: upstream's
+     * `SenderKeySharedTable.delete(distributionId, addresses)`, used when one of them says it
+     * could not read a sender-key message.
+     */
+    fun forgetShared(distributionId: DistributionId, address: org.signal.libsignal.protocol.SignalProtocolAddress) =
+        withStoreLock(db) {
+            db.writableDatabase.execSQL(
+                "DELETE FROM sender_key_shared WHERE address = ? AND device_id = ? " +
+                    "AND distribution_id = ${distributionId.asUuid().toSqlBlobLiteral()}",
+                arrayOf<Any?>(ServiceId.normalizeAddressName(address.name), address.deviceId)
+            )
+        }
+
+    /** When our key for this distribution was made, or -1. */
+    fun ourKeyCreatedAt(distributionId: DistributionId, selfAci: String, deviceId: Int): Long =
+        SignalSenderKeyStore(db).createdAt(
+            org.signal.libsignal.protocol.SignalProtocolAddress(ServiceId.normalizeAddressName(selfAci), deviceId),
+            distributionId.asUuid()
+        )
+}

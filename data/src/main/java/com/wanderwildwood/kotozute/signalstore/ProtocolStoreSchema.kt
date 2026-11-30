@@ -22,7 +22,7 @@ package com.wanderwildwood.kotozute.signalstore
  */
 internal object ProtocolStoreSchema {
 
-    const val VERSION = 46
+    const val VERSION = 47
 
     /**
      * One row, enforced. The account is a singleton and a second row would mean two identities
@@ -360,6 +360,66 @@ internal object ProtocolStoreSchema {
         ) STRICT;
     """
 
+    /**
+     * What a group send needs to know about a group, kept here so a send does not have to ask
+     * the server first.
+     *
+     * Upstream reads its own `groups` table on every group send (`GroupSendUtil.sendMessage`:
+     * `SignalDatabase.groups().getGroup(groupId)`) and only goes to the server when that copy
+     * says it must -- a newer revision seen, endorsements missing or about to expire. This app
+     * fetched the whole group from the server on every send instead, which is one of the
+     * requests behind "Signal is limiting how fast this account can send".
+     *
+     * `group_id` is the group's **public** identifier as hex, the same bytes the message log
+     * keeps beside each group send, so a retry receipt can find its way back here. The master
+     * key is kept beside it because every send needs it and the identifier cannot give it back.
+     *
+     * `distribution_id` is ours: the id under which this device's sender key for this group is
+     * created and handed out (upstream's `GroupTable.DISTRIBUTION_ID`, made once and kept).
+     * It survives every refresh of the rest of the row. Losing it is not dangerous -- a new one
+     * means a new key, distributed afresh -- but changing it on every fetch would be a new key
+     * for every message, which is the cost sender keys exist to avoid.
+     *
+     * `stale` says a newer revision has been seen, or the group changed here, and the next send
+     * should read the group again first. `is_member` is 0 once the server has said this account
+     * is not in the group any more.
+     *
+     * `endorsements_expiration` is upstream's `GROUP_SEND_ENDORSEMENTS_EXPIRATION`: 0 means none.
+     */
+    const val GROUP_SEND_STATE = """
+        CREATE TABLE group_send_state (
+          group_id TEXT PRIMARY KEY,
+          master_key BLOB NOT NULL,
+          distribution_id TEXT NOT NULL,
+          revision INTEGER NOT NULL,
+          members TEXT NOT NULL,
+          admins TEXT NOT NULL,
+          announcement_only INTEGER NOT NULL DEFAULT 0,
+          is_member INTEGER NOT NULL DEFAULT 1,
+          stale INTEGER NOT NULL DEFAULT 0,
+          endorsements_expiration INTEGER NOT NULL DEFAULT 0,
+          fetched_at INTEGER NOT NULL
+        ) STRICT;
+    """
+
+    /**
+     * Each member's group send endorsement, as the server issued it with the group's state.
+     *
+     * Upstream keeps them per member in its membership table (`GroupTable.performMembershipUpdate`
+     * with `GroupSendEndorsementRecords`) and combines them only at send time
+     * (`GroupSendEndorsements.toFullToken`); the combined token is not stored, because it
+     * depends on exactly who a given send goes to. Replaced whole whenever new ones arrive.
+     */
+    const val GROUP_SEND_ENDORSEMENT = """
+        CREATE TABLE group_send_endorsement (
+          _id INTEGER PRIMARY KEY,
+          group_id TEXT NOT NULL,
+          aci TEXT NOT NULL,
+          endorsement BLOB NOT NULL,
+          UNIQUE(group_id, aci)
+        ) STRICT;
+    """
+
     /** Order matters only in that account_identity is seeded after account exists. */
     val ALL = listOf(
         ACCOUNT,
@@ -390,7 +450,9 @@ internal object ProtocolStoreSchema {
         UNFILED,
         CALL_OFFER,
         HISTORY_TRANSFER,
-        TRANSCRIPT_OWED
+        TRANSCRIPT_OWED,
+        GROUP_SEND_STATE,
+        GROUP_SEND_ENDORSEMENT
     )
 
     /**
@@ -1093,6 +1155,13 @@ internal object ProtocolStoreSchema {
          * `KeptCopies.afterFiled`). Its own step, not part of v43: a v43 store is already out
          * on a phone, and v43 will not run there again.
          */
+        /**
+         * What a group send needs, kept locally: the group's members and revision, our
+         * distribution id for it, and the members' group send endorsements. Additive; both
+         * tables start empty and fill on the next fetch of each group.
+         */
+        47 to listOf(GROUP_SEND_STATE, GROUP_SEND_ENDORSEMENT),
+
         /** A group send's copy for this account's other devices, when it is still owed. */
         46 to listOf(TRANSCRIPT_OWED),
 

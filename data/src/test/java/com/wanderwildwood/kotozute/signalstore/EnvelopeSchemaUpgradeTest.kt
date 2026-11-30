@@ -82,7 +82,7 @@ class EnvelopeSchemaUpgradeTest {
 
     @Test
     fun `v46 only adds the owed transcript table, and touches no envelope`() {
-        assertEquals(46, ProtocolStoreSchema.VERSION)
+        assertEquals(true, ProtocolStoreSchema.VERSION >= 46)
         assertEquals(listOf(ProtocolStoreSchema.TRANSCRIPT_OWED), ProtocolStoreSchema.MIGRATIONS[46])
         assertEquals(true, ProtocolStoreSchema.TRANSCRIPT_OWED in ProtocolStoreSchema.ALL)
         assertEquals(emptyList<String>(), addedAt(46))

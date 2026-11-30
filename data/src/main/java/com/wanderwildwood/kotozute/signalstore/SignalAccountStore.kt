@@ -122,6 +122,10 @@ internal class SignalAccountStore(private val db: ProtocolDatabase) {
         db.writableDatabase.execSQL("DELETE FROM session")
         db.writableDatabase.execSQL("DELETE FROM sender_key")
         db.writableDatabase.execSQL("DELETE FROM sender_key_shared")
+        // Group send endorsements are issued to an account id; another account's are of no
+        // use to this one and would be refused. The groups' next fetch brings new ones.
+        db.writableDatabase.execSQL("DELETE FROM group_send_endorsement")
+        db.writableDatabase.execSQL("UPDATE group_send_state SET endorsements_expiration = 0, stale = 1")
     }
 
     fun saveProfileKey(profileKey: ByteArray) = inTransaction {

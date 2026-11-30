@@ -133,6 +133,26 @@ internal object GroupSendState {
         }
     }
 
+    /**
+     * Each group revision one received envelope names, by master key: a member's message, the
+     * transcript of a message our own devices sent (a group change made on the primary among
+     * them), and an edit of either. Upstream updates the group to every one of these before it
+     * handles the message (`MessageContentProcessor.handleGv2PreProcessing`;
+     * `SyncMessageProcessor.handleSynchronizeSentMessage`). A context with no master key or no
+     * revision names nothing.
+     */
+    fun revisionsNamed(content: org.whispersystems.signalservice.internal.push.Content): List<Pair<ByteArray, Int>> =
+        listOfNotNull(
+            content.dataMessage?.groupV2,
+            content.editMessage?.dataMessage?.groupV2,
+            content.syncMessage?.sent?.message?.groupV2,
+            content.syncMessage?.sent?.editMessage?.dataMessage?.groupV2
+        ).mapNotNull { group ->
+            val master = group.masterKey?.toByteArray()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val revision = group.revision ?: return@mapNotNull null
+            master to revision
+        }
+
     /** Whether our key is old enough to replace. Upstream's check in `GroupSendUtil`. */
     fun keyTooOld(createdAt: Long, now: Long): Boolean =
         createdAt != -1L && now - createdAt > SENDER_KEY_MAX_AGE_MS

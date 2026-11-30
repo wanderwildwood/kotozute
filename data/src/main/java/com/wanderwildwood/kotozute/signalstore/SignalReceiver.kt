@@ -1903,6 +1903,20 @@ internal class SignalReceiver(
                 // What a group change said, in words, for the row the normalizer makes of it.
                 var groupChangeWords: String? = null
 
+                // Every revision this envelope names, before anything else reads the group: the
+                // kept copy a send goes by is behind until a fetch reaches it. Upstream brings
+                // its group table up to the named revision before handling the message, for a
+                // member's message (`MessageContentProcessor.handleGv2PreProcessing`) and for
+                // the transcript of one our own primary sent, group changes included
+                // (`SyncMessageProcessor.handleSynchronizeSentMessage` and
+                // `handleSynchronizeSentGv2Update` -> `updateGv2GroupFromServerOrP2PChange`).
+                // ⚠ The transcript was missed: a member removed on the primary went on being
+                // sent to from here, by sender key, until the endorsements ran out.
+                GroupSendState.revisionsNamed(result.content).forEach { (master, seen) ->
+                    runCatching { GroupSendStateStore(contacts.protocolDb).sawRevision(master, seen) }
+                        .onFailure { Timber.w(it, "signal group: could not note a newer revision") }
+                }
+
                 // What revision of a group this message came from. Noted before normalizing,
                 // because the normalizer keeps the master key and drops this.
                 (result.content.dataMessage?.groupV2 ?: result.content.syncMessage?.sent?.message?.groupV2)
@@ -1949,16 +1963,6 @@ internal class SignalReceiver(
                 // [senderIsInGroup] already fails open when the group cannot be fetched, which
                 // is the same direction as upstream's null check.
                 val groupContext = result.content.dataMessage?.groupV2
-
-                // A message stamped with a newer revision than the one kept for sending means
-                // the group has changed: the next send reads it again first, as upstream's
-                // `GroupsV2StateProcessor` brings its group table up to the revision a message
-                // names. A group change carried on the message is one of these too.
-                groupContext?.masterKey?.toByteArray()?.takeIf { it.isNotEmpty() }?.let { master ->
-                    val seen = groupContext.revision ?: 0
-                    runCatching { GroupSendStateStore(contacts.protocolDb).sawRevision(master, seen) }
-                        .onFailure { Timber.w(it, "signal group: could not note a newer revision") }
-                }
 
                 // ⚠ An announcement-only group was enforced on the way out and not on the way
                 // in. The setting was fetched, cached, and consulted only when refusing *our*

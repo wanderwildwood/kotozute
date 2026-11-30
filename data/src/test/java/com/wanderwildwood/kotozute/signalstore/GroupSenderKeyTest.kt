@@ -508,6 +508,55 @@ class GroupSenderKeyTest {
     }
 
     @Test
+    fun `a group change synced from our own primary marks the kept group behind`() {
+        val master = ByteArray(32) { 7 }
+        // The owner removes Wren on the official app; this device gets the transcript only.
+        val transcript = Content(
+            syncMessage = org.whispersystems.signalservice.internal.push.SyncMessage(
+                sent = org.whispersystems.signalservice.internal.push.SyncMessage.Sent(
+                    timestamp = at,
+                    message = DataMessage(
+                        timestamp = at,
+                        groupV2 = org.whispersystems.signalservice.internal.push.GroupContextV2(
+                            masterKey = okio.ByteString.of(*master),
+                            revision = 8,
+                            groupChange = okio.ByteString.of(*byteArrayOf(1, 2, 3))
+                        )
+                    )
+                )
+            )
+        )
+        val named = GroupSendState.revisionsNamed(transcript)
+        assertEquals(1, named.size)
+        assertTrue(named.single().first.contentEquals(master))
+        assertEquals(8, named.single().second)
+
+        val kept = KeptRow()
+        kept.saved(state(members = listOf(self, ada, tomas, wren)))
+        named.forEach { (_, revision) -> kept.sawRevision(revision) }
+        assertTrue(kept.row!!.behind)
+        assertNotNull(GroupSendState.refreshReason(kept.row!!, now))
+    }
+
+    @Test
+    fun `a member's message, an edit, and a context without a revision`() {
+        val group = org.whispersystems.signalservice.internal.push.GroupContextV2(
+            masterKey = okio.ByteString.of(*ByteArray(32) { 3 }), revision = 4
+        )
+        assertEquals(listOf(4), GroupSendState.revisionsNamed(Content(dataMessage = DataMessage(groupV2 = group))).map { it.second })
+        assertEquals(
+            listOf(4),
+            GroupSendState.revisionsNamed(
+                Content(editMessage = org.whispersystems.signalservice.internal.push.EditMessage(
+                    targetSentTimestamp = at, dataMessage = DataMessage(groupV2 = group)
+                ))
+            ).map { it.second }
+        )
+        assertTrue(GroupSendState.revisionsNamed(Content(dataMessage = DataMessage(groupV2 = group.copy(revision = null)))).isEmpty())
+        assertTrue(GroupSendState.revisionsNamed(content).isEmpty())
+    }
+
+    @Test
     fun `a fetch that started before a newer revision was seen leaves the row behind`() {
         val kept = KeptRow()
         kept.saved(state().copy(revision = 6))

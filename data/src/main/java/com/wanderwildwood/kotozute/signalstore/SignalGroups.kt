@@ -250,10 +250,14 @@ internal class SignalGroups(
             .onFailure { Timber.w(it, "signal groups: could not note that this account left a group") }
     }
 
-    /** The group changed; the next send reads it again first. */
-    private fun noteChanged(masterKeyBytes: ByteArray) {
+    /**
+     * The group changed here, to [revision]; the next send reads it again first. Noted as a
+     * revision seen rather than a flag, so a fetch already under way from before the change
+     * cannot clear it (see [GroupSendStateStore.saved]).
+     */
+    private fun noteChanged(masterKeyBytes: ByteArray, revision: Int) {
         val store = sendState ?: return
-        runCatching { store.markStale(masterKeyBytes) }
+        runCatching { store.sawRevision(masterKeyBytes, revision) }
             .onFailure { Timber.w(it, "signal groups: could not note that a group changed") }
     }
 
@@ -306,7 +310,7 @@ internal class SignalGroups(
                 )
                 val signed = response.group_change ?: return Changed.Failed("the server sent no change back")
                 Timber.i("signal groups: changed a group, now at revision %d", next)
-                noteChanged(masterKeyBytes)
+                noteChanged(masterKeyBytes, next)
                 return Changed.Done(next, group.members, signed.encode())
             } catch (e: org.whispersystems.signalservice.api.push.exceptions.ConflictException) {
                 Timber.i("signal groups: somebody else changed the group first; trying again")

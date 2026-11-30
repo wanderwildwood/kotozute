@@ -12,6 +12,7 @@ import com.wanderwildwood.kotozute.common.base.QkThemedActivity
 import com.wanderwildwood.kotozute.common.util.extensions.setVisible
 import com.wanderwildwood.kotozute.databinding.SignalRegisterActivityBinding
 import com.wanderwildwood.kotozute.repository.SignalRepository
+import com.wanderwildwood.kotozute.signalstore.TypedNumber
 import dagger.android.AndroidInjection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +21,10 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /**
- * Registering this phone's number as its own Signal account.
+ * Registering a number as a Signal account on this phone.
+ *
+ * Any number that can get a text or a call: it does not have to be this phone's SIM. When it
+ * is on another phone, the code arrives there, and the screen says so.
  *
  * The other way in is [SignalLinkActivity], which is right for almost everyone. This is for
  * the person with no other phone to link to — installing Signal for the first time, through
@@ -85,8 +89,25 @@ class SignalRegisterActivity : QkThemedActivity() {
 
         binding.send.setOnClickListener {
             askedForACall = false
-            number = binding.number.text.toString().trim()
-            step(R.string.signal_register_working) { signalRepo.registerBegin(number) }
+            val typed = binding.number.text.toString()
+            when (val tidied = TypedNumber.normalize(typed, countryOfThisPhone())) {
+                TypedNumber.Result.Empty -> Unit
+                TypedNumber.Result.NeedsCountryCode ->
+                    binding.status.setText(R.string.signal_register_needs_country_code)
+                is TypedNumber.Result.Number -> {
+                    // What is sent is what the field shows. And a country code taken from the
+                    // SIM is said back first, for a second tap: guessed wrong, it would text the
+                    // code to somebody else's phone.
+                    val shown = typed.trim()
+                    binding.number.setText(tidied.e164)
+                    if (tidied.guessedCountry && shown != tidied.e164) {
+                        binding.status.text = getString(R.string.signal_register_confirm_number, tidied.e164)
+                    } else {
+                        number = tidied.e164
+                        step(R.string.signal_register_working) { signalRepo.registerBegin(number) }
+                    }
+                }
+            }
         }
 
         binding.verify.setOnClickListener {
@@ -114,6 +135,17 @@ class SignalRegisterActivity : QkThemedActivity() {
         showStagingSwitchIfDebug()
         restore()
     }
+
+    /**
+     * The country this phone is in, as a two-letter code: the SIM's, or failing that the
+     * network's. Only ever used to read a number typed without its country code, and said
+     * back before anything is sent. Null when neither is known.
+     */
+    private fun countryOfThisPhone(): String? = runCatching {
+        val telephony = getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
+        telephony?.simCountryIso?.takeIf { it.isNotBlank() }
+            ?: telephony?.networkCountryIso?.takeIf { it.isNotBlank() }
+    }.getOrNull()
 
     private val progress by lazy {
         val prefs = getSharedPreferences(PROGRESS_FILE, Context.MODE_PRIVATE)

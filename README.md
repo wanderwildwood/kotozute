@@ -125,9 +125,11 @@ There are two ways in, both under Settings → Signal.
 Settings → Linked devices → Link new device, and scan the code this one shows — the same
 exchange that links Signal Desktop.
 
-**Register this number**, for a phone that is the only Signal you have. This makes it *become*
+**Register a number**, for a phone that is the only Signal you have. This makes it *become*
 the account for that number: if that number is on Signal anywhere else, that stops working and
-its linked devices are dropped, and the messages already on the other phone stay there. It
+its linked devices are dropped, and the messages already on the other phone stay there. Any
+number you can get a text or a call on will do, with its country code; it does not have to be
+this phone's own, and if it is on another phone the code arrives there. It
 needs a number that can receive a text from a short code — Google Voice and most other
 internet numbers cannot, and neither can they take the call — and there is a "call me with the
 code instead" option for when the text does not come.

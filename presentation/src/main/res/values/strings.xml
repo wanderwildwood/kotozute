@@ -440,13 +440,18 @@
     <string name="settings_signal_link_title">Link this phone to Signal</string>
     <string name="settings_signal_link_summary">Scan the code with Signal on your other phone</string>
     <string name="settings_signal_link_relinked">Already linked. Linking again replaces this device.</string>
-    <string name="signal_register_title">Register this number</string>
-    <string name="signal_register_setting_title">Register this number instead</string>
+    <string name="signal_register_title">Register a number</string>
+    <string name="signal_register_setting_title">Register a number instead</string>
     <string name="signal_register_setting_summary">Make this phone your only Signal, whether you are new to it or moving over from another phone</string>
     <string name="signal_register_warning">This makes the phone your Signal, on its own. If this number is already on Signal anywhere else, that stops working and its linked devices are dropped. Messages already on the other phone stay there and do not come across.</string>
-    <string name="signal_register_number_hint">Your number, with the country code</string>
+    <string name="signal_register_number_hint">Any number you can get a text or a call on, with its country code. It does not have to be this phone\'s.</string>
+    <!-- Shown when the number has no + and this phone does not know its country. -->
+    <string name="signal_register_needs_country_code">Start the number with + and its country code, like +1 for the US or +44 for the UK.</string>
+    <!-- A number typed without its country code, read with this phone's country and shown back before a code is sent. -->
+    <string name="signal_register_confirm_number">Is this the number? %1$s. Tap Send me a code again to use it, or change it first.</string>
     <string name="signal_register_send">Send me a code</string>
     <string name="signal_register_code_hint">The code you were sent</string>
+    <string name="signal_register_code_elsewhere">If that number is on another phone, the code arrives there.</string>
     <string name="signal_register_no_code">No code? Signal sends it from a short code, and numbers that forward texts — Google Voice and most other internet numbers — often cannot receive those, or the calls either. A number on a normal mobile plan will work.</string>
     <string name="signal_register_verify">Register</string>
     <string name="signal_register_call_instead">Call me with the code instead</string>
@@ -813,7 +818,7 @@
     <string name="setup_signal_heading">Signal</string>
     <string name="setup_signal_body">Signal can sit alongside your texts. If Signal is already on another phone or a computer, link this phone to it by scanning a code. If not, this phone\'s number can become a Signal account of its own. Skip this if you do not use Signal.</string>
     <string name="setup_signal_link">Link to my Signal</string>
-    <string name="setup_signal_register">Register this phone</string>
+    <string name="setup_signal_register">Register this phone with a number</string>
     <string name="setup_contacts_heading">Texts and Signal together</string>
     <string name="setup_contacts_body">Signal can be asked which of your contacts use it. Each person\'s texts and Signal conversation are then paired, and the badge at the top of either crosses to the other.\n\nYour contacts\' numbers are sent to Signal\'s lookup service scrambled, so the service cannot read them. It is the same lookup Signal itself does.</string>
     <string name="setup_contacts_look">Look them up</string>

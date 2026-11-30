@@ -111,6 +111,15 @@
                 android:paddingBottom="4dp"
                 android:text="@string/signal_register_code_hint" />
 
+            <!-- Registering does not need the number to be this phone's, so the code may well
+                 go somewhere else. Said where somebody is waiting for it. -->
+            <com.wanderwildwood.kotozute.common.widget.QkTextView
+                style="@style/TextTertiary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingBottom="4dp"
+                android:text="@string/signal_register_code_elsewhere" />
+
             <com.wanderwildwood.kotozute.common.widget.QkEditText
                 android:id="@+id/code"
                 android:layout_width="match_parent"

@@ -433,7 +433,8 @@ class SignalStore(private val context: Context) {
             ).sendGroupUpdate(
                 bytes, members, NEW_GROUP_REVISION,
                 // The group was just read, and kept with its endorsements, by the fetch above.
-                sendState = runCatching { GroupSendStateStore(database).load(bytes) }.getOrNull()?.let { sendRoute(it) }
+                sendState = runCatching { GroupSendStateStore(database).load(bytes) }.getOrNull()
+                    ?.let { sendRoute(it, SenderKeySwitch.legacyOnly(context)) }
             )
         }.onFailure { Timber.w(it, "signal groups: could not tell the members") }.getOrNull()
         // ⚠ Not swallowed, only deferred by two lines: a null here fails the check below and
@@ -479,26 +480,30 @@ class SignalStore(private val context: Context) {
      * exists, the kept copy is used, as upstream sends with "what we have". Only with nothing
      * kept is it the old refusal. Being removed and the group having ended are still refused.
      */
-    private fun groupForSend(masterKey: ByteArray): GroupSendState.Stored {
+    private fun groupForSend(masterKey: ByteArray): GroupSendState.Plan {
+        // Read once, so one send is wholly one way or the other.
+        val legacyOnly = SenderKeySwitch.legacyOnly(context)
         val store = GroupSendStateStore(database)
-        return GroupSendState.forSend(
+        val group = GroupSendState.forSend(
             masterKey = masterKey,
             stored = runCatching { store.load(masterKey) }
                 .onFailure { Timber.w(it, "signal group send: could not read the kept group") }
                 .getOrNull(),
             now = System.currentTimeMillis(),
             fetch = { SignalGroups(connection, account, contacts).fetchOutcome(masterKey) },
-            reload = { runCatching { store.load(masterKey) }.getOrNull() }
+            reload = { runCatching { store.load(masterKey) }.getOrNull() },
+            legacyOnly = legacyOnly
         )
+        return GroupSendState.Plan(group, sendRoute(group, legacyOnly))
     }
 
     /**
-     * The kept group to send by, or null to send the old way, one by one. Null when the
-     * internal switch [SenderKeySwitch] says so.
+     * The kept group to send by, or null to send the old way, one by one: when the switch
+     * [SenderKeySwitch] is on.
      */
-    private fun sendRoute(group: GroupSendState.Stored): GroupSendState.Stored? =
-        if (SenderKeySwitch.legacyOnly(context)) {
-            Timber.i("signal group send: sender keys switched off; one by one")
+    private fun sendRoute(group: GroupSendState.Stored, legacyOnly: Boolean): GroupSendState.Stored? =
+        if (legacyOnly) {
+            Timber.i("signal group send: set to go one by one")
             null
         } else {
             group
@@ -555,7 +560,7 @@ class SignalStore(private val context: Context) {
             val r = SignalSender(
                 SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT, account, database,
                 SignalDataStore(database, account), connection, contacts
-            ).sendToGroup(masterKey, members, encoded.body, expiresInSeconds, expireTimerVersion, group.revision, quote, timestamp, encoded.mentions, encoded.styles, attachments, viewOnce, sendRoute(group))
+            ).sendToGroup(masterKey, members, encoded.body, expiresInSeconds, expireTimerVersion, group.revision, quote, timestamp, encoded.mentions, encoded.styles, attachments, viewOnce, group.route)
         ) {
             is SignalSender.Result.Sent -> r.timestamp
             is SignalSender.Result.Failed -> throw SendRefused(r.failure)
@@ -609,7 +614,7 @@ class SignalStore(private val context: Context) {
             val members = group.members
                 .mapNotNull { org.signal.core.models.ServiceId.parseOrNull(it) }
                 .filter { it.toString() != self }
-            callSender().sendExtraToGroup(masterKey, members, group.revision, what, expiresInSeconds, sendRoute(group), extra)
+            callSender().sendExtraToGroup(masterKey, members, group.revision, what, expiresInSeconds, group.route, extra)
         } else {
             val serviceId = org.signal.core.models.ServiceId.parseOrNull(threadKey.removePrefix("direct:"))
                 ?: throw IllegalStateException("not a service id")
@@ -659,7 +664,7 @@ class SignalStore(private val context: Context) {
             val result = SignalSender(
                 SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT, account, database,
                 SignalDataStore(database, account), connection, contacts
-            ).sendRemoteDeleteToGroup(masterKey, members, targetSentTimestamp, group.revision, sendRoute(group))
+            ).sendRemoteDeleteToGroup(masterKey, members, targetSentTimestamp, group.revision, group.route)
         ) {
             is SignalSender.Result.Sent -> result.timestamp
             is SignalSender.Result.Failed -> throw SendRefused(result.failure)
@@ -689,7 +694,7 @@ class SignalStore(private val context: Context) {
             val result = SignalSender(
                 SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT, account, database,
                 SignalDataStore(database, account), connection, contacts
-            ).sendReactionToGroup(masterKey, members, emoji, remove, author, targetSentTimestamp, group.revision, sendRoute(group))
+            ).sendReactionToGroup(masterKey, members, emoji, remove, author, targetSentTimestamp, group.revision, group.route)
         ) {
             is SignalSender.Result.Sent -> result.timestamp
             is SignalSender.Result.Failed -> throw SendRefused(result.failure)
@@ -856,7 +861,7 @@ class SignalStore(private val context: Context) {
         return when (val r = SignalSender(
             SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT, account, database,
             SignalDataStore(database, account), connection, contacts
-        ).sendEditToGroup(masterKey, members, group.revision, targetSentAt, body, expiresInSeconds, timerVersion, timestamp, sendRoute(group))) {
+        ).sendEditToGroup(masterKey, members, group.revision, targetSentAt, body, expiresInSeconds, timerVersion, timestamp, group.route)) {
             is SignalSender.Result.Sent -> r.timestamp
             is SignalSender.Result.Failed -> throw SendRefused(r.failure)
         }

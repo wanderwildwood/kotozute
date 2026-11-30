@@ -648,6 +648,20 @@
                 android:layout_height="wrap_content"
                 app:title="@string/settings_signal_proxy_address_title" />
 
+            <!--
+                The way back to group messages as they went before sender keys: read from
+                Signal and sent to each member, every time. Here because it is about how this
+                phone talks to Signal, beside the proxy. Off by default.
+            -->
+            <com.wanderwildwood.kotozute.common.widget.PreferenceView
+                android:id="@+id/signalGroupsOneByOne"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone"
+                app:summary="@string/settings_signal_groups_one_by_one_summary"
+                app:title="@string/settings_signal_groups_one_by_one_title"
+                app:widget="@layout/settings_switch_widget" />
+
             <com.wanderwildwood.kotozute.common.widget.QkTextView
                 style="@style/TextPrimary"
                 android:layout_width="match_parent"

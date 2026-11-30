@@ -196,6 +196,38 @@ class GroupSenderKeyTest {
     }
 
     @Test
+    fun `with the switch on every send reads the group and goes one by one, as before sender keys`() {
+        val kept = state()
+        // Kept and good, but read anyway, every time, and the members read are the ones used.
+        var fetched = 0
+        val read = SignalGroups.Group("Picnic", listOf(self, ada, tomas).map { it.toString() }, revision = 9)
+        repeat(2) {
+            val used = GroupSendState.forSend(
+                ByteArray(32), kept, now, { fetched++; SignalGroups.Outcome.Got(read) }, { kept }, legacyOnly = true
+            )
+            assertEquals(read.members, used.members)
+            assertEquals(9, used.revision)
+        }
+        assertEquals(2, fetched)
+        // A read that cannot be made is refused, whatever is kept.
+        try {
+            GroupSendState.forSend(ByteArray(32), kept, now, { SignalGroups.Outcome.Unknown("offline") }, { kept }, legacyOnly = true)
+            fail("sent")
+        } catch (e: SendRefused) {
+            assertEquals(SendFailure.GroupUnreachable, e.failure)
+        }
+        // And with no state to send by (the route is null), everybody one by one, nobody held
+        // back, no key rotated.
+        val split = GroupSendState.split(listOf(ada, tomas, wren), null) { it == wren }
+        assertEquals(listOf(ada, tomas, wren), split.legacy)
+        val io = FakeIo()
+        send(io, split)
+        assertTrue(io.senderKeyCalls.isEmpty())
+        assertEquals(0, io.rotations)
+        assertEquals(listOf(listOf<ServiceId>(ada, tomas, wren) to false), io.legacyCalls)
+    }
+
+    @Test
     fun `a group read but not kept goes one by one`() {
         val used = GroupSendState.forSend(
             ByteArray(32), null, now,

@@ -80,6 +80,8 @@ class SettingsPresenter @Inject constructor(
                 .subscribe { host -> newState { copy(signalProxyHost = host) } }
         disposables += prefs.signalProxyPort.asObservable()
                 .subscribe { port -> newState { copy(signalProxyPort = port) } }
+        disposables += prefs.signalGroupsOneByOne.asObservable()
+                .subscribe { on -> newState { copy(signalGroupsOneByOne = on) } }
 
         disposables += prefs.signalWeave.asObservable()
                 .subscribe { on -> newState { copy(signalWeave = on) } }
@@ -395,6 +397,10 @@ class SettingsPresenter @Inject constructor(
 
                         R.id.signalProxyAddress ->
                             view.askSignalProxyAddress(prefs.signalProxyHost.get(), prefs.signalProxyPort.get())
+
+                        // Only written: the data layer reads it on every group send.
+                        R.id.signalGroupsOneByOne ->
+                            prefs.signalGroupsOneByOne.set(!prefs.signalGroupsOneByOne.get())
 
                         R.id.signalKeepConnected -> {
                             val on = !prefs.signalKeepConnected.get()

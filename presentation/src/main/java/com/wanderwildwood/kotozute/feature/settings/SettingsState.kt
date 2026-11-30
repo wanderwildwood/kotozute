@@ -81,6 +81,8 @@ data class SettingsState(
     val signalProxyEnabled: Boolean = false,
     val signalProxyHost: String = com.wanderwildwood.kotozute.util.Preferences.SIGNAL_PROXY_DEFAULT_HOST,
     val signalProxyPort: Int = com.wanderwildwood.kotozute.util.Preferences.SIGNAL_PROXY_DEFAULT_PORT,
+    /** See [com.wanderwildwood.kotozute.util.Preferences.signalGroupsOneByOne]. */
+    val signalGroupsOneByOne: Boolean = false,
     val signalWeave: Boolean = true,
     val signalOpensFirst: Boolean = false,
     val markSmsRows: Boolean = false,

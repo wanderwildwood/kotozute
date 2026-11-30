@@ -560,6 +560,8 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
         binding.signalProxyAddress.summary = context.getString(
             R.string.settings_signal_proxy_address_summary, state.signalProxyHost, state.signalProxyPort
         )
+        binding.signalGroupsOneByOne.setVisible(signalSetUp)
+        binding.signalGroupsOneByOne.checkbox.isChecked = state.signalGroupsOneByOne
         binding.signalKeepConnected.setVisible(state.signalPaired && state.signalEnabled)
         binding.signalKeepConnected.checkbox.isChecked = state.signalKeepConnected
         binding.signalWeave.setVisible(state.signalPaired && state.signalEnabled)

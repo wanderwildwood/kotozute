@@ -45,6 +45,8 @@ class Preferences @Inject constructor(
         /** Orbot's SOCKS port, which is what nearly everybody turning this on means. */
         const val SIGNAL_PROXY_DEFAULT_HOST = "127.0.0.1"
         const val SIGNAL_PROXY_DEFAULT_PORT = 9050
+        /** See [signalGroupsOneByOne]. Read by the data layer on every group send. */
+        const val SIGNAL_GROUPS_ONE_BY_ONE = "signalGroupsOneByOne"
 
         const val NIGHT_MODE_SYSTEM = 0
         const val NIGHT_MODE_OFF = 1
@@ -444,6 +446,14 @@ class Preferences @Inject constructor(
     val signalProxyEnabled = rxPrefs.getBoolean(SIGNAL_PROXY_ENABLED, false)
     val signalProxyHost = rxPrefs.getString(SIGNAL_PROXY_HOST, SIGNAL_PROXY_DEFAULT_HOST)
     val signalProxyPort = rxPrefs.getInteger(SIGNAL_PROXY_PORT, SIGNAL_PROXY_DEFAULT_PORT)
+
+    /**
+     * Group messages sent the way they went before sender keys: the group read from Signal
+     * before every send and each member sent their own copy. Off by default. Slower and more
+     * likely to meet Signal's rate limit, so only for when a group message stops arriving for
+     * somebody. Read by `SenderKeySwitch` on every group send.
+     */
+    val signalGroupsOneByOne = rxPrefs.getBoolean(SIGNAL_GROUPS_ONE_BY_ONE, false)
 
     /**
      * Signal threads tied to an SMS conversation by hand, as JSON: {"direct:<aci>": <id>}.

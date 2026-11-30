@@ -98,6 +98,10 @@ internal object GroupSendState {
      * sent again. Never sent on members known to be out of date. Removed and ended are
      * refused. A group read but not kept is sent one by one, with nothing to send by.
      *
+     * [legacyOnly] is the switch ([SenderKeySwitch]) turned on: the send before sender keys,
+     * exactly. The group is read from the server for every send, whatever is kept, and sent to
+     * as read; a read that cannot be made is refused, as it was.
+     *
      * @throws com.wanderwildwood.kotozute.repository.SendRefused as the send used to.
      */
     fun forSend(
@@ -105,13 +109,18 @@ internal object GroupSendState {
         stored: Stored?,
         now: Long,
         fetch: () -> SignalGroups.Outcome,
-        reload: () -> Stored?
+        reload: () -> Stored?,
+        legacyOnly: Boolean = false
     ): Stored {
-        val why = if (stored == null) "not kept yet" else refreshReason(stored, now)
+        val why = when {
+            legacyOnly -> "group messages are set to go one by one"
+            stored == null -> "not kept yet"
+            else -> refreshReason(stored, now)
+        }
         if (stored != null && why == null) return stored
         Timber.i("signal group send: reading the group first (%s)", why)
         return when (val outcome = fetch()) {
-            is SignalGroups.Outcome.Got -> {
+            is SignalGroups.Outcome.Got -> if (legacyOnly) fetched(masterKey, outcome.group) else {
                 // What the fetch kept, if it is what the fetch read (or newer). Writing it down
                 // is best effort and can fail quietly, or be skipped for an older revision, and
                 // then the row reloaded is the old one: the fetched members are used instead.
@@ -133,7 +142,7 @@ internal object GroupSendState {
                 com.wanderwildwood.kotozute.repository.SendFailure.GroupEnded
             )
             is SignalGroups.Outcome.Unknown ->
-                if (stored != null && stored.isMember && !stored.behind) {
+                if (!legacyOnly && stored != null && stored.isMember && !stored.behind) {
                     Timber.w("signal group send: could not refresh the endorsements (%s); sending with the kept copy", outcome.why)
                     stored
                 } else {
@@ -164,6 +173,18 @@ internal object GroupSendState {
             val revision = group.revision ?: return@mapNotNull null
             master to revision
         }
+
+    /**
+     * One send's group: [group] says whom to send to; [route] is what the send goes by, null
+     * for one by one (the switch on). Decided once per send, so the switch cannot change
+     * between the two.
+     */
+    class Plan(val group: Stored, val route: Stored?) {
+        val members: List<String> get() = group.members
+        val admins: Set<String> get() = group.admins
+        val announcementOnly: Boolean get() = group.announcementOnly
+        val revision: Int get() = group.revision
+    }
 
     /**
      * A group as a fetch read it, with nothing to send by sender key: no endorsements, so

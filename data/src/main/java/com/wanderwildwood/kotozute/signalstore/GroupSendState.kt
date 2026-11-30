@@ -70,9 +70,10 @@ internal object GroupSendState {
      * stored copy will do.
      *
      * Upstream's three endorsement checks (`GroupSendUtil.sendMessage`): no expiration set,
-     * expired or expiring within two hours, or any member missing one. Plus the two that come
+     * expired or expiring within two hours, or any member missing one. Plus the three that come
      * from this app keeping its copy outside a group table that is updated as changes arrive:
-     * a newer revision has been seen ([Stored.stale]), or the server last said we are not in
+     * a newer revision has been seen ([Stored.seenRevision]), the last send was refused in a
+     * way that says to read it again ([Stored.stale]), or the server last said we are not in
      * the group.
      */
     fun refreshReason(s: Stored, now: Long): String? = when {

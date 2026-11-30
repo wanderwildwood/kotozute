@@ -167,7 +167,11 @@
             android:showWhenLocked="true"
             android:taskAffinity=".signalcall"
             android:turnScreenOn="true" />
-        <activity android:name=".feature.signal.SignalRegisterActivity" />
+        <!-- The window shrinks above the keyboard, so the top bar stays put and the button under
+             the number can be paged to; left to pan, the bar slid under the status bar. -->
+        <activity
+            android:name=".feature.signal.SignalRegisterActivity"
+            android:windowSoftInputMode="adjustResize" />
         <activity android:name=".feature.signal.SignalDevicesActivity" />
         <!-- The QR scanner's own manifest turns it to landscape. Coming back from it turned the
              Linked devices screen around too, which rebuilt it and took the link confirmation

@@ -481,34 +481,15 @@ class SignalStore(private val context: Context) {
      */
     private fun groupForSend(masterKey: ByteArray): GroupSendState.Stored {
         val store = GroupSendStateStore(database)
-        val stored = runCatching { store.load(masterKey) }
-            .onFailure { Timber.w(it, "signal group send: could not read the kept group") }
-            .getOrNull()
-        val why = if (stored == null) "not kept yet" else GroupSendState.refreshReason(stored, System.currentTimeMillis())
-        if (stored != null && why == null) return stored
-        Timber.i("signal group send: reading the group first (%s)", why)
-        return when (val outcome = SignalGroups(connection, account, contacts).fetchOutcome(masterKey)) {
-            is SignalGroups.Outcome.Got -> runCatching { store.load(masterKey) }.getOrNull()
-                ?: outcome.group.let { g ->
-                    // Read but not kept: sent one by one, as before, with nothing to send by.
-                    GroupSendState.Stored(
-                        groupId = "", masterKey = masterKey,
-                        distributionId = org.whispersystems.signalservice.api.push.DistributionId.create(),
-                        revision = g.revision, members = g.members, admins = g.admins,
-                        announcementOnly = g.announcementOnly, isMember = true, stale = false,
-                        endorsementsExpireAt = 0L, endorsements = emptyMap()
-                    )
-                }
-            SignalGroups.Outcome.NotAMember -> throw SendRefused(SendFailure.NotInGroup)
-            SignalGroups.Outcome.Gone -> throw SendRefused(SendFailure.GroupEnded)
-            is SignalGroups.Outcome.Unknown ->
-                if (stored != null && stored.isMember) {
-                    Timber.w("signal group send: could not read the group (%s); sending with the kept copy", outcome.why)
-                    stored
-                } else {
-                    throw SendRefused(SendFailure.GroupUnreachable)
-                }
-        }
+        return GroupSendState.forSend(
+            masterKey = masterKey,
+            stored = runCatching { store.load(masterKey) }
+                .onFailure { Timber.w(it, "signal group send: could not read the kept group") }
+                .getOrNull(),
+            now = System.currentTimeMillis(),
+            fetch = { SignalGroups(connection, account, contacts).fetchOutcome(masterKey) },
+            reload = { runCatching { store.load(masterKey) }.getOrNull() }
+        )
     }
 
     /**

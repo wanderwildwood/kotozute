@@ -575,7 +575,12 @@ internal class SignalSender(
             split.why, split.legacy.size, split.unregistered.size
         )
 
-        val certificate = if (state != null) sealedSender.certificate() else null
+        // Needed only where there are endorsements to send with, by either route.
+        val certificate = if (state != null && state.endorsementsExpireAt > 0L) {
+            sealedSender.certificate()
+        } else {
+            null
+        }
         val secretParams = if (state != null) {
             runCatching {
                 org.signal.libsignal.zkgroup.groups.GroupSecretParams.deriveFromMasterKey(
@@ -591,112 +596,67 @@ internal class SignalSender(
             null
         }
 
-        val results = mutableListOf<SendMessageResult>()
-        var legacy: List<ServiceId> = split.legacy
-        var senderKeyWent = false
-        var transcriptRefused: Throwable? = null
+        return GroupRoute(object : GroupRoute.Io {
+            override fun rotateIfOld() {
+                if (state != null) this@SignalSender.rotateIfOld(state)
+            }
 
-        if (state != null && split.senderKey.isNotEmpty()) {
-            if (endorsements == null) {
-                Timber.w("signal group send: the endorsements or our certificate are unusable; one by one for everybody")
-                legacy = split.senderKey + legacy
-            } else {
-                rotateIfOld(state)
-                val legacyPending = legacy.isNotEmpty()
-                val reached = java.util.concurrent.atomic.AtomicBoolean(false)
-                try {
-                    val sent: List<SendMessageResult> = try {
-                        sender.sendGroupDataMessage(
-                            state.distributionId,
-                            split.senderKey.map { SignalServiceAddress(it) },
-                            split.senderKey.map { sealedSender.unidentifiedAccessFor(it.toString()) },
-                            endorsements,
-                            false,
-                            contentHint,
-                            message,
-                            SignalServiceMessageSender.SenderKeyGroupEvents.EMPTY,
-                            // urgent, as every group send here is
-                            true,
-                            false,
-                            editTargetSentAt?.let {
-                                org.whispersystems.signalservice.api.messages.SignalServiceEditMessage(it, message)
-                            },
-                            org.whispersystems.signalservice.internal.push.http.PartialSendBatchCompleteListener { batch ->
-                                batch.forEach { delivery.onPartialSendComplete(it) }
-                                reached.set(true)
-                                if (!legacyPending) delivery.onMessageSent()
-                            }
-                        )
-                    } catch (t: Throwable) {
-                        // The members had it and the transcript after it was refused: a sent
-                        // message. Kept to throw once the rest have been sent to.
-                        if (!reached.get()) throw t
-                        transcriptRefused = t
-                        delivery.results()
-                    }
-                    results += sent
-                    senderKeyWent = true
-                    sent.filter { it.isSuccess }.forEach { bySenderKey += it.address.serviceId.toString() }
-                    Timber.i(
-                        "signal group send: sender key reached %d of %d",
-                        sent.count { it.isSuccess }, split.senderKey.size
+            override fun senderKey(
+                targets: List<ServiceId>,
+                reached: (List<SendMessageResult>) -> Unit
+            ): List<SendMessageResult> = sender.sendGroupDataMessage(
+                state!!.distributionId,
+                targets.map { SignalServiceAddress(it) },
+                targets.map { sealedSender.unidentifiedAccessFor(it.toString()) },
+                endorsements,
+                false,
+                contentHint,
+                message,
+                SignalServiceMessageSender.SenderKeyGroupEvents.EMPTY,
+                // urgent, as every group send here is
+                true,
+                false,
+                editTargetSentAt?.let {
+                    org.whispersystems.signalservice.api.messages.SignalServiceEditMessage(it, message)
+                },
+                org.whispersystems.signalservice.internal.push.http.PartialSendBatchCompleteListener { batch ->
+                    reached(batch)
+                }
+            )
+
+            override fun legacy(
+                targets: List<ServiceId>,
+                recipientUpdate: Boolean,
+                delivery: GroupSendGuard.Delivery
+            ): List<SendMessageResult> {
+                val addresses = targets.map { SignalServiceAddress(it) }
+                val accesses = if (state == null) {
+                    targets.map { sealedSender.accessFor(it.toString()) }
+                } else {
+                    // Upstream's `SealedSenderAccess.forFanOutGroupSend`: their access key
+                    // first, their group send token where they have no access key or it is
+                    // refused.
+                    org.signal.network.crypto.SealedSenderAccess.forFanOutGroupSend(
+                        endorsements?.forIndividuals(addresses),
+                        certificate,
+                        targets.map { sealedSender.unidentifiedAccessFor(it.toString()) }
                     )
-                } catch (e: org.whispersystems.signalservice.internal.push.exceptions.InvalidUnidentifiedAccessHeaderException) {
-                    Timber.w(e, "signal group send: the server refused the endorsements; one by one, and the group is read again next time")
-                    legacy = split.senderKey + legacy
-                    markGroupStale(masterKey)
-                } catch (e: org.whispersystems.signalservice.api.push.exceptions.NotFoundException) {
-                    Timber.w(e, "signal group send: somebody is not registered; one by one, and the group is read again next time")
-                    legacy = split.senderKey + legacy
-                    markGroupStale(masterKey)
-                } catch (e: org.signal.libsignal.protocol.NoSessionException) {
-                    Timber.w(e, "signal group send: no session; one by one")
-                    legacy = split.senderKey + legacy
-                } catch (e: org.signal.libsignal.protocol.InvalidKeyException) {
-                    Timber.w(e, "signal group send: invalid key; one by one")
-                    legacy = split.senderKey + legacy
-                } catch (e: org.signal.libsignal.protocol.InvalidRegistrationIdException) {
-                    Timber.w(e, "signal group send: invalid registration id; one by one")
-                    legacy = split.senderKey + legacy
+                }
+                return if (editTargetSentAt != null) {
+                    sender.sendEditMessage(
+                        addresses, accesses, recipientUpdate, contentHint, message,
+                        delivery, delivery, null, true, editTargetSentAt
+                    )
+                } else {
+                    sender.sendDataMessage(
+                        addresses, accesses, recipientUpdate, contentHint, message,
+                        delivery, delivery, null, true
+                    )
                 }
             }
-        }
 
-        // A group of only ourselves still goes one by one, to nobody: the library then sends
-        // our other devices their copy, which is upstream's `onlyTargetIsSelfWithLinkedDevice`.
-        if (legacy.isNotEmpty() || !senderKeyWent) {
-            val addresses = legacy.map { SignalServiceAddress(it) }
-            val accesses = if (state == null) {
-                legacy.map { sealedSender.accessFor(it.toString()) }
-            } else {
-                // Upstream's `SealedSenderAccess.forFanOutGroupSend`: their access key first,
-                // their group send token where they have no access key or it is refused.
-                org.signal.network.crypto.SealedSenderAccess.forFanOutGroupSend(
-                    endorsements?.forIndividuals(addresses),
-                    certificate,
-                    legacy.map { sealedSender.unidentifiedAccessFor(it.toString()) }
-                )
-            }
-            // Upstream marks the second route a recipient update, so other devices merge its
-            // transcript into the first rather than showing the message twice.
-            val recipientUpdate = senderKeyWent
-            val sent = if (editTargetSentAt != null) {
-                sender.sendEditMessage(
-                    addresses, accesses, recipientUpdate, contentHint, message,
-                    delivery, delivery, null, true, editTargetSentAt
-                )
-            } else {
-                sender.sendDataMessage(
-                    addresses, accesses, recipientUpdate, contentHint, message,
-                    delivery, delivery, null, true
-                )
-            }
-            results += sent
-        }
-
-        results += split.unregistered.map { SendMessageResult.unregisteredFailure(SignalServiceAddress(it)) }
-        transcriptRefused?.let { throw it }
-        return results
+            override fun markStale() = markGroupStale(masterKey)
+        }).send(split, senderKeyUsable = state != null && endorsements != null, delivery = delivery, bySenderKey = bySenderKey)
     }
 
     /**

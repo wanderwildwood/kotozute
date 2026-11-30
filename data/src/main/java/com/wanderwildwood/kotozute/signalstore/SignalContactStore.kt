@@ -43,6 +43,9 @@ internal class SignalContactStore(
     private val onNameChanged: (serviceId: String, from: String, to: String) -> Unit = { _, _, _ -> }
 ) {
 
+    /** The store this one lives in, for the group send state beside it. See [SignalGroups]. */
+    internal val protocolDb: ProtocolDatabase get() = db
+
     /**
      * One person as some source knows them.
      *

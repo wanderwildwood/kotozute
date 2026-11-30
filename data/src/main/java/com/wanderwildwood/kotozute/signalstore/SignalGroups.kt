@@ -29,7 +29,13 @@ internal class SignalGroups(
      * their account id with their **phone-number identity**. Both come from the server's own
      * copy of the group, decrypted with the group key -- not from anybody's assertion.
      */
-    private val contacts: SignalContactStore? = null
+    private val contacts: SignalContactStore? = null,
+    /**
+     * Where what a group send needs is kept, refreshed on every fetch. See [GroupSendState].
+     * Derived from [contacts] because both live in the protocol store, so every one of this
+     * class's call sites keeps it without being changed.
+     */
+    private val sendState: GroupSendStateStore? = contacts?.let { GroupSendStateStore(it.protocolDb) }
 ) {
 
     data class Group(
@@ -118,9 +124,11 @@ internal class SignalGroups(
             ?: Outcome.Unknown("no group credentials for today")
     } catch (t: org.whispersystems.signalservice.internal.push.exceptions.NotInGroupException) {
         Timber.i("signal groups: the server says this account is not in that group")
+        noteLeft(masterKeyBytes)
         Outcome.NotAMember
     } catch (t: org.whispersystems.signalservice.internal.push.exceptions.GroupTerminatedException) {
         Timber.i("signal groups: that group has ended")
+        noteLeft(masterKeyBytes)
         Outcome.Gone
     } catch (t: Throwable) {
         Timber.w(t, "signal groups: could not fetch group details")
@@ -189,8 +197,64 @@ internal class SignalGroups(
             }.toMap()
         ).also {
             harvest(group.members)
+            keepForSending(masterKeyBytes, secretParams, it, group, response.groupSendEndorsementsResponse)
             Timber.i("signal groups: fetched a group with %d members", it.members.size)
         }
+    }
+
+    /**
+     * Keeps what a send needs from this fetch, with the members' group send endorsements.
+     *
+     * The endorsements come with the group's state and are ours alone (upstream:
+     * `GroupsV2StateProcessor` hands `ReceivedGroupSendEndorsements` to `GroupTable.update`).
+     * They are received -- verified against the server's public params -- by
+     * `GroupOperations.receiveGroupSendEndorsements`, which answers null when the response is
+     * missing, will not verify, or describes a group we are not in. Null keeps the old ones
+     * where membership has not changed; see [GroupSendStateStore.saved].
+     *
+     * Best effort: a group that could not be written down is still the group, and a send
+     * without stored state goes the old way.
+     */
+    private fun keepForSending(
+        masterKeyBytes: ByteArray,
+        secretParams: GroupSecretParams,
+        fetched: Group,
+        decrypted: org.signal.storageservice.storage.protos.groups.local.DecryptedGroup,
+        endorsementsResponse: org.signal.libsignal.zkgroup.groupsend.GroupSendEndorsementsResponse?
+    ) {
+        val store = sendState ?: return
+        runCatching {
+            val self = runCatching { accounts.credentials().aci }.getOrNull()
+            val selfAci = self?.let { ServiceId.ACI.parseOrNull(it) }
+            val received = if (selfAci != null && endorsementsResponse != null) {
+                runCatching {
+                    connection.groupOperations.forGroup(secretParams)
+                        .receiveGroupSendEndorsements(selfAci, decrypted, endorsementsResponse)
+                }.onFailure { Timber.w(it, "signal groups: could not receive the group send endorsements") }
+                    .getOrNull()
+            } else {
+                null
+            }
+            if (received == null) Timber.i("signal groups: no group send endorsements with this fetch")
+            store.saved(
+                masterKeyBytes, fetched.revision, fetched.members, fetched.admins,
+                fetched.announcementOnly, received, self
+            )
+        }.onFailure { Timber.w(it, "signal groups: could not keep the group for sending") }
+    }
+
+    /** Not in the group any more, or it ended. See [GroupSendStateStore.left]. */
+    private fun noteLeft(masterKeyBytes: ByteArray) {
+        val store = sendState ?: return
+        runCatching { store.left(masterKeyBytes, runCatching { accounts.credentials().aci }.getOrNull()) }
+            .onFailure { Timber.w(it, "signal groups: could not note that this account left a group") }
+    }
+
+    /** The group changed; the next send reads it again first. */
+    private fun noteChanged(masterKeyBytes: ByteArray) {
+        val store = sendState ?: return
+        runCatching { store.markStale(masterKeyBytes) }
+            .onFailure { Timber.w(it, "signal groups: could not note that a group changed") }
     }
 
     /** How a change to a group went. See [change]. */
@@ -242,10 +306,12 @@ internal class SignalGroups(
                 )
                 val signed = response.group_change ?: return Changed.Failed("the server sent no change back")
                 Timber.i("signal groups: changed a group, now at revision %d", next)
+                noteChanged(masterKeyBytes)
                 return Changed.Done(next, group.members, signed.encode())
             } catch (e: org.whispersystems.signalservice.api.push.exceptions.ConflictException) {
                 Timber.i("signal groups: somebody else changed the group first; trying again")
             } catch (e: org.whispersystems.signalservice.internal.push.exceptions.NotInGroupException) {
+                noteLeft(masterKeyBytes)
                 return Changed.NotAMember
             } catch (e: org.whispersystems.signalservice.api.push.exceptions.AuthorizationFailedException) {
                 Timber.i("signal groups: not allowed to make that change")

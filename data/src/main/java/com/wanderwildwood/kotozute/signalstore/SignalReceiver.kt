@@ -1950,6 +1950,16 @@ internal class SignalReceiver(
                 // is the same direction as upstream's null check.
                 val groupContext = result.content.dataMessage?.groupV2
 
+                // A message stamped with a newer revision than the one kept for sending means
+                // the group has changed: the next send reads it again first, as upstream's
+                // `GroupsV2StateProcessor` brings its group table up to the revision a message
+                // names. A group change carried on the message is one of these too.
+                groupContext?.masterKey?.toByteArray()?.takeIf { it.isNotEmpty() }?.let { master ->
+                    val seen = groupContext.revision ?: 0
+                    runCatching { GroupSendStateStore(contacts.protocolDb).sawRevision(master, seen) }
+                        .onFailure { Timber.w(it, "signal group: could not note a newer revision") }
+                }
+
                 // ⚠ An announcement-only group was enforced on the way out and not on the way
                 // in. The setting was fetched, cached, and consulted only when refusing *our*
                 // send -- so a non-admin's message was normalized, stored and shown here while

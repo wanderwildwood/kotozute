@@ -439,6 +439,25 @@ class SignalWordingTest {
         )
     }
 
+    @Test
+    fun `the sent copies on the connection line`() {
+        fun copies(c: com.wanderwildwood.kotozute.repository.SignalRepository.SentCopyCounts) =
+            English.of(SignalWording.sentCopies(c) { "3 minutes ago" })
+        assertEquals(
+            "Copies from your other devices: 14 seen, 14 filed",
+            copies(com.wanderwildwood.kotozute.repository.SignalRepository.SentCopyCounts(14, 14, 0, 0, 0, "", 0L))
+        )
+        assertEquals(
+            "Copies from your other devices: 14 seen, 11 filed, 1 skipped on purpose, 2 refused (last: no timestamp, 3 minutes ago)",
+            copies(com.wanderwildwood.kotozute.repository.SignalRepository.SentCopyCounts(14, 11, 1, 0, 2, "no timestamp", 1_000L))
+        )
+        // A reason left over from something on purpose is not shown without a fault to go with it.
+        assertEquals(
+            "Copies from your other devices: 2 seen, 1 filed, 1 skipped on purpose",
+            copies(com.wanderwildwood.kotozute.repository.SignalRepository.SentCopyCounts(2, 1, 1, 0, 0, "old", 1_000L))
+        )
+    }
+
     // -- the server refusing this device -------------------------------------------------------
 
     @Test

@@ -262,7 +262,7 @@ internal class SignalReceiver(
             { kept, replay ->
                 lastFailure = null
                 lastUnprocessed = null
-                val result = processDecrypted(kept.envelope, kept.deliveredAt, replay)
+                val result = processDecrypted(kept.envelope, kept.deliveredAt, replay, again = true)
                 if (lastFailure != null) {
                     failed++
                     KeptCopies.Outcome.Failed
@@ -567,10 +567,14 @@ internal class SignalReceiver(
         // the thread. Upstream: ProtocolDuplicateMessageException -> Ignore.
         if (isDuplicate(t)) return Failure.ORDINARY
 
-        // Our own message coming back to us. Sealed sender cannot be opened by the account
-        // that sent it, so this is what every sent transcript looks like when it reaches
-        // another of this account's devices -- an event, not a fault. Upstream logs it at
-        // info and ignores it.
+        // A sealed message whose certificate names this very device: our own send coming
+        // back to us. libsignal-service throws this only when the sender is this account
+        // *and* this device id (`SignalServiceCipher.decrypt`, the UNIDENTIFIED_SENDER arm).
+        // ⚠ It is **not** how a sent transcript arrives. The account's other devices send
+        // their transcripts identified (`SignalServiceMessageSender.sendMessage` with
+        // `SealedSenderAccess.NONE` for the sync), so a transcript never reaches this arm and
+        // is decrypted and processed like any other message. Upstream logs this at info and
+        // ignores it (`MessageDecryptor`, `is SelfSendException`).
         if (causes.any { it is org.signal.libsignal.metadata.SelfSendException }) {
             return Failure.ORDINARY
         }
@@ -1005,6 +1009,9 @@ internal class SignalReceiver(
     /** Set by [decrypt] when it fails, so the caller can record it against the row. */
     private var lastFailure: String? = null
 
+    /** Why [isWorthReading] last said no, as a short machine reason. Set only when it does. */
+    private var lastRefusal: String? = null
+
     /**
      * What decrypted and then failed to process, for the caller to keep beside its envelope.
      * See [processDecrypted]. Cleared before every attempt, like [lastFailure].
@@ -1300,10 +1307,23 @@ internal class SignalReceiver(
     private fun processDecrypted(
         envelope: Envelope,
         serverDeliveredTimestamp: Long,
-        decrypted: org.whispersystems.signalservice.api.crypto.SignalServiceCipherResult
+        decrypted: org.whispersystems.signalservice.api.crypto.SignalServiceCipherResult,
+        /** A kept copy processed again: it was counted as seen the first time. */
+        again: Boolean = false
     ): Pair<String, com.wanderwildwood.kotozute.signal.BridgeMessage?>? {
         val credentials = accounts.credentials()
         val hadSealedSenderSource = sealedSourceOf(envelope)
+        // A copy of one of our own sends, from another of the account's devices. Every way it
+        // can end here is counted, because each of them was silent in a release build and a
+        // copy that never appears looked exactly like one that never came. See [SentCopyLedger].
+        val sentCopy = decrypted.content.syncMessage?.sent != null
+        fun sentCopyEnded(outcome: SentCopyLedger.Outcome, reason: String = "") {
+            if (sentCopy) {
+                runCatching { events.sentCopy(outcome, reason) }
+                    .onFailure { Timber.w(it, "signal receive: could not count a sent copy") }
+            }
+        }
+        if (!again) sentCopyEnded(SentCopyLedger.Outcome.SEEN)
         return try {
             decrypted.let { result ->
                 // Before anything at all is read out of it.
@@ -1320,7 +1340,10 @@ internal class SignalReceiver(
                 // already depends on -- and it checks more than the sender: message bounds,
                 // group contexts, attachment shapes, and the rest. Signal runs it in exactly
                 // this position, before any handler sees the content.
-                if (!isWorthReading(envelope, result)) return@let null
+                if (!isWorthReading(envelope, result)) {
+                    sentCopyEnded(SentCopyLedger.Outcome.REFUSED, lastRefusal ?: "did not validate")
+                    return@let null
+                }
 
                 // ⚠ The same rule again, now that the real sender is known rather than
                 // claimed. Sealed sender hides the source in the envelope, so the first check
@@ -1328,6 +1351,7 @@ internal class SignalReceiver(
                 // decryption. Upstream does both for that reason.
                 if (result.metadata.sourceServiceId is ServiceId.PNI && hadSealedSenderSource) {
                     Timber.w("signal receive: sealed sender used for a phone-number identity; ignoring it")
+                    sentCopyEnded(SentCopyLedger.Outcome.REFUSED, "sealed from a phone-number identity")
                     return@let null
                 }
 
@@ -1433,7 +1457,11 @@ internal class SignalReceiver(
                 // no contact discovery is done here and an incoming envelope carries no
                 // number -- and it is what lets a Signal conversation be matched to a person
                 // in the phone's own address book instead of showing a raw service id.
-                rememberDestination(result.content)
+                // ⚠ Never at the cost of the message. A contact row that would not write is a
+                // name missing from a conversation; letting it throw out of here sent the whole
+                // transcript off to be kept and processed again, where it threw again.
+                runCatching { rememberDestination(result.content) }
+                    .onFailure { Timber.w(it, "signal receive: could not note who a sent message went to") }
 
                 // Proof, from the person themselves, that a phone-number identity and an
                 // account id are one person. Discovery hands this phone a PNI and nothing
@@ -1868,6 +1896,7 @@ internal class SignalReceiver(
                 // `shouldIgnore` runs before its group pre-processing.
                 if (senderBlocked || (!fromSelf && blocks.isGroupBlocked(fromGroup))) {
                     Timber.i("signal receive: dropped a message from somebody or somewhere blocked")
+                    sentCopyEnded(SentCopyLedger.Outcome.REFUSED, "blocked")
                     return@let null
                 }
 
@@ -1942,6 +1971,7 @@ internal class SignalReceiver(
                     )
                 if (announcementRefused) {
                     Timber.w("signal receive: dropped a message from a non-admin in an announcement-only group")
+                    sentCopyEnded(SentCopyLedger.Outcome.REFUSED, "announcement-only group")
                     return@let null
                 }
 
@@ -1952,6 +1982,7 @@ internal class SignalReceiver(
                         !senderIsInGroup(master, groupContext.revision ?: 0, sender)
                     ) {
                         Timber.w("signal receive: dropped a group reaction from somebody not in the group")
+                        sentCopyEnded(SentCopyLedger.Outcome.REFUSED, "reaction from outside the group")
                         return@let null
                     }
                 }
@@ -1981,6 +2012,7 @@ internal class SignalReceiver(
                         .onFailure { Timber.w(it, "signal timer: could not record a timer change") }
                 }
 
+                var normalizerEnded = false
                 val normalized = ContentNormalizer.normalize(
                     result.content, result.metadata, credentials.aci, credentials.e164,
                     nameFor = { aci ->
@@ -1990,7 +2022,14 @@ internal class SignalReceiver(
                     },
                     // A second edit names the first edit, not the original.
                     originalOf = { author, at -> runCatching { events.originalSentAt(author, at) }.getOrNull() },
-                    words = placeholders
+                    words = placeholders,
+                    ended = { reason, onPurpose ->
+                        normalizerEnded = true
+                        sentCopyEnded(
+                            if (onPurpose) SentCopyLedger.Outcome.NOT_A_MESSAGE else SentCopyLedger.Outcome.REFUSED,
+                            reason
+                        )
+                    }
                 )
                 // A group change is a row of its own, "Updated the group." until now: given what
                 // it actually did, and read, as upstream's update rows are -- history, not news.
@@ -2016,12 +2055,18 @@ internal class SignalReceiver(
                     "signal receive: decrypted -> %s",
                     if (message != null) "stored" else "nothing to store"
                 )
+                when {
+                    message != null -> sentCopyEnded(SentCopyLedger.Outcome.FILED)
+                    !normalizerEnded -> sentCopyEnded(SentCopyLedger.Outcome.REFUSED, "nothing to store")
+                }
                 result.metadata.sourceServiceId.toString() to message
             }
         } catch (t: Throwable) {
             lastFailure = processingFailure(t)
             lastUnprocessed = decrypted
             Timber.w(t, "signal receive: decrypted, then could not be processed; kept to process again, session left alone")
+            // Once per copy: a kept copy tried again and failing again is the same copy.
+            if (!again) sentCopyEnded(SentCopyLedger.Outcome.HELD, "threw: " + t::class.java.simpleName)
             null
         }
     }
@@ -2206,11 +2251,13 @@ internal class SignalReceiver(
         envelope: Envelope,
         result: org.whispersystems.signalservice.api.crypto.SignalServiceCipherResult
     ): Boolean {
+        lastRefusal = null
         val self = org.signal.core.models.ServiceId.ACI.parseOrNull(accounts.credentials().aci)
             ?: run {
                 // No idea who we are yet, so no way to tell our own sync from a stranger's.
                 // Refusing is the safe direction: the alternative is obeying it.
                 Timber.w("signal receive: no local account id, so nothing can be validated; skipping")
+                lastRefusal = "no account id yet"
                 return false
             }
         // ⚠ The type of the ciphertext that was actually decrypted, not one guessed from the
@@ -2233,6 +2280,7 @@ internal class SignalReceiver(
             )
         }.getOrElse {
             Timber.w(it, "signal receive: an envelope could not be validated; skipping")
+            lastRefusal = "validator threw: " + it::class.java.simpleName
             return false
         }
         return when (validation) {
@@ -2251,6 +2299,7 @@ internal class SignalReceiver(
                         CannotShow.NEEDS_NEWER_APP
                     )
                 }.onFailure { Timber.w(it, "signal receive: could not say a message needs a newer build") }
+                lastRefusal = "needs a newer app"
                 false
             }
             is org.whispersystems.signalservice.api.messages.EnvelopeContentValidator.Result.Invalid -> {
@@ -2264,10 +2313,12 @@ internal class SignalReceiver(
                     "signal receive: refused an envelope that did not validate: %s",
                     validation.reason
                 )
+                lastRefusal = validation.reason
                 false
             }
             else -> {
                 Timber.w("signal receive: refused an envelope for an unrecognised reason")
+                lastRefusal = "unrecognised validation result"
                 false
             }
         }

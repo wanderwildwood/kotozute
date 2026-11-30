@@ -312,6 +312,12 @@ class Preferences @Inject constructor(
     /** When that check last got an answer. Signal asks at most once a minute. */
     val signalOutageCheckedAt = rxPrefs.getLong("signalOutageCheckedAt", 0L)
     /**
+     * What became of the copies of the account's own sends from its other devices: counts and
+     * the last short reason, one line. Kept and read by `SentCopyLedger`; never message text,
+     * numbers or names.
+     */
+    val signalSentCopies = rxPrefs.getString("signalSentCopies", "")
+    /**
      * Whether reading a Signal message tells the sender. Off by default: Signal has its
      * own read-receipt setting which cannot be read from here, and sending them when the
      * user has chosen not to would share something they declined to share.

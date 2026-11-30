@@ -798,6 +798,16 @@ class SettingsPresenter @Inject constructor(
         val who = conn.contactCounts
             ?.let { " · " + context.say(SignalWording.contactCounts(it)) }
             .orEmpty()
+        // Copies of sends from the account's other devices, and what became of them. Shown once
+        // any has arrived: it is how a message sent from the main phone that never appeared
+        // here says where it stopped, which a release build otherwise keeps to itself.
+        val copies = conn.sentCopies
+            ?.let { counts ->
+                " · " + context.say(
+                    SignalWording.sentCopies(counts) { at -> DateUtils.getRelativeTimeSpanString(at).toString() }
+                )
+            }
+            .orEmpty()
 
         // First, when it applies: it is the warning that comes before this phone is unlinked,
         // and the only fix is on the other phone. Signal shows it as a banner every week;
@@ -826,11 +836,11 @@ class SettingsPresenter @Inject constructor(
             // Before "offline", because it says whose fault the offline is. Only ever set by
             // Signal's own status check, never guessed from a failure here.
             !conn.signalConnected && conn.serviceOutage ->
-                due + idle + context.getString(R.string.settings_signal_status_outage) + received + stuck + who
+                due + idle + context.getString(R.string.settings_signal_status_outage) + received + stuck + who + copies
             !conn.signalConnected ->
-                due + idle + context.getString(R.string.settings_signal_status_direct_offline) + received + stuck + who
+                due + idle + context.getString(R.string.settings_signal_status_direct_offline) + received + stuck + who + copies
             else ->
-                due + idle + context.getString(R.string.settings_signal_status_direct_ok) + received + stuck + who
+                due + idle + context.getString(R.string.settings_signal_status_direct_ok) + received + stuck + who + copies
         }
     }
 

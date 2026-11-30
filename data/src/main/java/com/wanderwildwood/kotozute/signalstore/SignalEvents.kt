@@ -24,6 +24,12 @@ interface SignalEvents {
     /** Files decrypted messages. Returns how many were new, which the drain reports. */
     fun store(messages: List<BridgeMessage>): Int
 
+    /**
+     * How a copy of one of the account's own sends, from another of its devices, ended here.
+     * A reason only, never anything the message said. See [SentCopyLedger].
+     */
+    fun sentCopy(outcome: SentCopyLedger.Outcome, reason: String) {}
+
     /** The account's key material has arrived, so its stored contact list can be read. */
     fun onKeysLearned() {}
 

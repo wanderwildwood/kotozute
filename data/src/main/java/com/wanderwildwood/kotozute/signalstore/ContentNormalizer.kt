@@ -53,6 +53,19 @@ internal object ContentNormalizer {
         fun contactNamed(name: String): String = String.format(contact, name)
     }
 
+    // Why [normalize] returned null, as [SentCopyLedger] keeps it. Short and fixed: they go on
+    // the Connection line as they are.
+    const val NO_MESSAGE = "no message in it"
+    const val RECIPIENT_UPDATE = "recipient update"
+    const val NO_THREAD = "no conversation to file it in"
+    const val TIMER_CHANGE = "timer change"
+    const val PROFILE_KEY_UPDATE = "profile key update"
+    const val DELETE = "delete"
+    const val ADMIN_DELETE = "admin delete"
+    const val NO_TIMESTAMP = "no timestamp"
+    const val REACTION_NOT_ONE_EMOJI = "reaction not one emoji"
+    const val POLL_OR_PIN = "poll or pin"
+
     /**
      * How many body ranges are worth expanding, which is upstream's
      * `DataMessageProcessor.BODY_RANGE_PROCESSING_LIMIT`.
@@ -105,7 +118,14 @@ internal object ContentNormalizer {
          * What a sticker, a call, a group change and the rest say when they are written as the
          * message's words. The app passes them from strings.xml; see [Placeholders].
          */
-        words: Placeholders = Placeholders()
+        words: Placeholders = Placeholders(),
+        /**
+         * Told why, whenever this returns null: a short machine reason, and whether the
+         * content was not a message on purpose (a recipient update, a timer change) or was one
+         * that could not be filed. Only ever a reason, never anything the message said. See
+         * [SentCopyLedger], which is what listens.
+         */
+        ended: (reason: String, onPurpose: Boolean) -> Unit = { _, _ -> }
     ): BridgeMessage? {
         var authorUuid = metadata.sourceServiceId.toString()
         var authorNumber = metadata.sourceE164.orEmpty()
@@ -158,8 +178,12 @@ internal object ContentNormalizer {
                 counterpartNumber = authorNumber
             }
             // Receipts, typing, call signalling, sender-key distribution: real traffic, but
-            // nothing that belongs in a thread as a message.
-            else -> return null
+            // nothing that belongs in a thread as a message. A transcript lands here when it
+            // carries neither a message nor an edit -- a story, which this app does not keep.
+            else -> {
+                ended(NO_MESSAGE, true)
+                return null
+            }
         }
 
         // ⚠ A recipient update is not a message, and was being stored as one.
@@ -171,7 +195,10 @@ internal object ContentNormalizer {
         // { handleGroupRecipientUpdate(...); return }`, and what that handler does is adjust
         // per-recipient receipt status -- something this app does not keep, so there is nothing
         // to apply and nothing to store.
-        if (sent?.isRecipientUpdate == true) return null
+        if (sent?.isRecipientUpdate == true) {
+            ended(RECIPIENT_UPDATE, true)
+            return null
+        }
 
         val groupId = groupIdOf(dataMessage)
 
@@ -182,7 +209,10 @@ internal object ContentNormalizer {
             groupId = groupId,
             selfAci = selfAci,
             selfE164 = selfE164
-        ) ?: return null
+        ) ?: run {
+            ended(NO_THREAD, false)
+            return null
+        }
 
         // A timer change carries no message. Signal shows it as an event in the thread; kept
         // as a message it would be an empty bubble, and kept as one that never expires it
@@ -195,7 +225,10 @@ internal object ContentNormalizer {
         // reaction", and every sticker-only message, shared contact and quote-only reply was
         // silently discarded before it could be stored. It also made the sticker fallback
         // below unreachable for any current sender.
-        if (isExpirationUpdate(dataMessage)) return null
+        if (isExpirationUpdate(dataMessage)) {
+            ended(TIMER_CHANGE, true)
+            return null
+        }
 
         // A message whose whole purpose is to hand over a new profile key.
         //
@@ -213,7 +246,10 @@ internal object ContentNormalizer {
         // ⚠ Dropping it loses nothing. The key is not read from here: `SignalReceiver`'s
         // `rememberProfileKey` takes it straight off `content.dataMessage.profileKey`, before
         // this runs and regardless of what this returns.
-        if (isProfileKeyUpdate(dataMessage)) return null
+        if (isProfileKeyUpdate(dataMessage)) {
+            ended(PROFILE_KEY_UPDATE, true)
+            return null
+        }
 
         // ⚠ A withdrawal is not a message either, and it was being stored as one. Signal's
         // `DataMessageProcessor` dispatches on a `when`: `message.hasRemoteDelete` takes its
@@ -222,7 +258,10 @@ internal object ContentNormalizer {
         // an empty row behind -- which on screen is a date header with nothing under it,
         // sitting where the message that was taken back used to be. The withdrawal is handled
         // in the receiver; there is nothing left for this to store.
-        if (dataMessage.delete != null) return null
+        if (dataMessage.delete != null) {
+            ended(DELETE, true)
+            return null
+        }
 
         // ⚠ Nor an admin's removal, for the same reason and with worse consequences. An
         // `adminDelete` is a group administrator taking somebody else's message down for
@@ -232,7 +271,10 @@ internal object ContentNormalizer {
         // phone with an empty bubble beside it. Upstream gives it its own arm of the `when`
         // (`handleAdminRemoteDelete`) which marks the target deleted and inserts nothing.
         // Acting on it is [SignalReceiver]'s job; not storing it is this one's.
-        if (dataMessage.adminDelete != null) return null
+        if (dataMessage.adminDelete != null) {
+            ended(ADMIN_DELETE, true)
+            return null
+        }
 
         // ⚠ An edit is a rewrite of a row this app already holds, and the row it rewrites is
         // chosen by author and timestamp alone -- so an edit carrying a *different* group
@@ -261,8 +303,18 @@ internal object ContentNormalizer {
         // target is not an edit of anything and there is nothing to apply it to.
         // An edit may name the original or any later revision; the row is always the original.
         val resolvedTarget = editTarget?.let { target -> originalOf(authorUuid, target) ?: target }
-        val timestamp = resolvedTarget ?: dataMessage.timestamp ?: 0L
-        if (timestamp == 0L) return null
+        // A transcript's own timestamp when the message inside carries none. Upstream files a
+        // sent transcript under `sent.timestamp` alone (`SyncMessageProcessor`, every
+        // `sentTimeMillis = sent.timestamp!!`) and never drops one for this; the two are the
+        // same number whenever both are there, so the message's own is still read first.
+        val timestamp = resolvedTarget
+            ?: dataMessage.timestamp?.takeIf { it > 0L }
+            ?: sent?.timestamp?.takeIf { editTarget == null && sent?.message != null && it > 0L }
+            ?: 0L
+        if (timestamp == 0L) {
+            ended(NO_TIMESTAMP, false)
+            return null
+        }
 
         // A dataMessage whose author is our own account is Note to Self -- our own group and
         // direct sends come back as a sync instead, so this is the only case. The user wrote
@@ -273,7 +325,10 @@ internal object ContentNormalizer {
         // ⚠ A reaction is one emoji (upstream DataMessageProcessor and SyncMessageProcessor drop
         // the rest). Whatever else the sender put there would be stored and shown as the reaction.
         // Dropped whole, not stripped to a reaction-less row, which would read as a blank message.
-        if (reaction != null && !SingleEmoji.isSingleEmoji(reaction.emoji)) return null
+        if (reaction != null && !SingleEmoji.isSingleEmoji(reaction.emoji)) {
+            ended(REACTION_NOT_ONE_EMOJI, false)
+            return null
+        }
         val viewOnce = dataMessage.isViewOnce == true
 
         var body = dataMessage.body.orEmpty()
@@ -298,7 +353,10 @@ internal object ContentNormalizer {
         // Not a bubble in anybody's client. A vote belongs to its poll and a pin belongs to
         // the message it pins; both were being stored as a row with nothing in it, which is a
         // blank line in the conversation where nothing happened.
-        if (isNotAMessage(dataMessage)) return null
+        if (isNotAMessage(dataMessage)) {
+            ended(POLL_OR_PIN, true)
+            return null
+        }
 
         // Something this app cannot draw. Signal always shows *something* -- the whole point
         // of a conversation is that it accounts for itself -- and an empty bubble is this

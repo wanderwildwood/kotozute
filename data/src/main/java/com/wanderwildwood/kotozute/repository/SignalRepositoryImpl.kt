@@ -607,6 +607,7 @@ class SignalRepositoryImpl @Inject constructor(
         prefs.signalEnabled.set(false)
         prefs.signalLastSync.set(0L)
         prefs.signalRejected.set("")
+        sentCopies.clear()
         // The same, for the whole account. "Delete Signal data" that leaves every attachment
         // on disk is not what the row says it does.
         val doomed = mutableListOf<String>()
@@ -3625,6 +3626,39 @@ class SignalRepositoryImpl @Inject constructor(
     }
 
     /**
+     * What became of the copies of the account's own sends from its other devices, for the
+     * Connection line. See [com.wanderwildwood.kotozute.signalstore.SentCopyLedger].
+     */
+    private val sentCopies = com.wanderwildwood.kotozute.signalstore.SentCopyLedger(
+        load = { prefs.signalSentCopies.get() },
+        keep = { prefs.signalSentCopies.set(it) }
+    )
+
+    /**
+     * Our own messages the receive path counted as filed and the store did not keep where they
+     * were going: [store] leaves a row in the conversation it is in rather than move it, and
+     * says so only in a log line a release build drops. Asked of the database after the batch,
+     * since [ingest] answers only with how many were new.
+     */
+    private fun noteUnfiledSentCopies(messages: List<com.wanderwildwood.kotozute.signal.BridgeMessage>) {
+        val ours = messages.filter { it.outgoing && it.source == "live" && it.reactionEmoji.isEmpty() }
+        if (ours.isEmpty()) return
+        Realm.getDefaultInstance().use { realm ->
+            ours.forEach { m ->
+                val row = realm.where(SignalMessage::class.java).equalTo("id", m.id).findFirst()
+                when {
+                    row == null -> sentCopies.record(
+                        com.wanderwildwood.kotozute.signalstore.SentCopyLedger.Outcome.UNFILED, "not kept"
+                    )
+                    row.threadKey != m.threadKey -> sentCopies.record(
+                        com.wanderwildwood.kotozute.signalstore.SentCopyLedger.Outcome.UNFILED, "already in another conversation"
+                    )
+                }
+            }
+        }
+    }
+
+    /**
      * Everything the receive path tells this repository, in one place.
      *
      * Each of these used to be a lambda threaded through [SignalStore] into the receiver, and
@@ -3633,7 +3667,17 @@ class SignalRepositoryImpl @Inject constructor(
     private val signalEvents = object : com.wanderwildwood.kotozute.signalstore.SignalEvents {
         override fun store(
             messages: List<com.wanderwildwood.kotozute.signal.BridgeMessage>
-        ): Int = ingest(messages)
+        ): Int {
+            val stored = ingest(messages)
+            runCatching { noteUnfiledSentCopies(messages) }
+                .onFailure { Timber.w(it, "signal: could not check the sent copies just filed") }
+            return stored
+        }
+
+        override fun sentCopy(
+            outcome: com.wanderwildwood.kotozute.signalstore.SentCopyLedger.Outcome,
+            reason: String
+        ) = sentCopies.record(outcome, reason)
 
         override fun receipts(sender: String, timestamps: List<Long>, read: Boolean) {
             // applyReceipts answers with how many rows it changed, which is of use to the
@@ -6703,6 +6747,7 @@ class SignalRepositoryImpl @Inject constructor(
             linkedDirectly = linkedDirectly(),
             undecryptable = undecryptableCount(),
             contactCounts = runCatching { signalStore.contactCounts() }.getOrNull(),
+            sentCopies = runCatching { sentCopies.counts() }.getOrNull()?.takeIf { it.seen > 0 },
             undecryptableReasons =
                 runCatching { signalStore.undecryptableReasons() }.getOrDefault(emptyList()),
             enabled = prefs.signalEnabled.get(),

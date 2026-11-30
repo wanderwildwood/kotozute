@@ -1541,6 +1541,14 @@
     <string name="settings_signal_status_contacts">%1$s contact(s), %2$s with a profile key, %3$s named</string>
     <string name="settings_signal_status_contacts_username">%1$s by username</string>
     <string name="settings_signal_status_contacts_nameless">%1$s with nothing to show but an id</string>
+    <!-- What became of the copies of messages sent from the account's other devices, on the
+         Connection line. The last three are added only when there are any, joined with ", ".
+         The reason is a short machine reason and is shown as it is. -->
+    <string name="settings_signal_status_sent_copies">Copies from your other devices: %1$s seen, %2$s filed</string>
+    <string name="settings_signal_status_sent_copies_not_messages">%1$s skipped on purpose</string>
+    <string name="settings_signal_status_sent_copies_held">%1$s kept to try again</string>
+    <string name="settings_signal_status_sent_copies_refused">%1$s refused</string>
+    <string name="settings_signal_status_sent_copies_last">last: %1$s, %2$s</string>
 
     <!-- Desktop Sync's row while it is on. "On" alone means a computer can reach it. -->
     <string name="settings_desktop_sync_summary_starting">Starting…</string>

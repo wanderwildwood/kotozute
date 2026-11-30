@@ -339,6 +339,35 @@ object SignalWording {
         ", "
     )
 
+    /**
+     * What became of the copies of sends from the account's other devices, for the Connection
+     * line. Each ending only when there is one, and the last reason only when something was
+     * held or refused: it is the part a missing message can be traced by.
+     *
+     * @param ago when, said relative to now; `DateUtils` on a device.
+     */
+    fun sentCopies(counts: SignalRepository.SentCopyCounts, ago: (Long) -> String): Words {
+        val parts = Words.Joined(
+            listOfNotNull(
+                Words.Res(
+                    R.string.settings_signal_status_sent_copies,
+                    listOf("${counts.seen}", "${counts.filed}")
+                ),
+                counts.notMessages.counted(R.string.settings_signal_status_sent_copies_not_messages),
+                counts.held.counted(R.string.settings_signal_status_sent_copies_held),
+                counts.refused.counted(R.string.settings_signal_status_sent_copies_refused)
+            ),
+            ", "
+        )
+        val troubled = counts.held + counts.refused > 0
+        if (!troubled || counts.lastReason.isBlank()) return parts
+        val last = Words.Res(
+            R.string.settings_signal_status_sent_copies_last,
+            listOf(Words.Raw(counts.lastReason), Words.Raw(if (counts.lastAt > 0L) ago(counts.lastAt) else "?"))
+        )
+        return Words.Joined(listOf(parts, Words.Raw(" ("), last, Words.Raw(")")), "")
+    }
+
     /** The count in [id], or nothing when there are none. */
     private fun Int.counted(@StringRes id: Int): Words? =
         takeIf { it > 0 }?.let { Words.Res(id, listOf("$it")) }

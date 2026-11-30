@@ -35,6 +35,8 @@ interface SignalRepository {
         val undecryptableReasons: List<String> = emptyList(),
         /** Contacts known, how many carry a profile key, how many are named. Diagnostic. */
         val contactCounts: ContactCounts? = null,
+        /** What became of the copies of sends from the account's other devices. Diagnostic. */
+        val sentCopies: SentCopyCounts? = null,
         val enabled: Boolean,
         /** This phone's own connection to Signal is up. */
         val signalConnected: Boolean,
@@ -80,6 +82,31 @@ interface SignalRepository {
         val withUsername: Int,
         /** Neither a name, a number, nor a username: nothing to show but a fragment of an id. */
         val nameless: Int
+    )
+
+    /**
+     * What became of the copies of the account's own sends that its other devices hand this
+     * phone (`SyncMessage.Sent`). Counts and one short machine reason only: never what a
+     * message said, nor who it went to.
+     *
+     * The receive path has several places where a copy can end without a row, each correct on
+     * its own and each silent in a release build. This is how a missing copy says which.
+     */
+    data class SentCopyCounts(
+        /** Copies that arrived and opened. */
+        val seen: Int,
+        /** Handed to the conversation list and kept. */
+        val filed: Int,
+        /** Ended on purpose: a recipient update, a timer change, a delete and the like. */
+        val notMessages: Int,
+        /** Threw on the way, and kept to be processed again. */
+        val held: Int,
+        /** Ended without a row and not on purpose. */
+        val refused: Int,
+        /** Why the last copy was held or refused, as a short machine reason, or blank. */
+        val lastReason: String,
+        /** When that was, or 0. */
+        val lastAt: Long
     )
 
     fun isConfigured(): Boolean

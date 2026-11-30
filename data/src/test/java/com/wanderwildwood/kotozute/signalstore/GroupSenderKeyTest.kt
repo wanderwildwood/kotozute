@@ -146,10 +146,25 @@ class GroupSenderKeyTest {
     }
 
     @Test
-    fun `a read that cannot be made sends with what is kept`() {
+    fun `a read for endorsements only that cannot be made sends with what is kept`() {
         val kept = state(expiresAt = now - 1)
         val used = GroupSendState.forSend(ByteArray(32), kept, now, { SignalGroups.Outcome.Unknown("offline") }, { null })
         assertEquals(kept, used)
+    }
+
+    @Test
+    fun `a kept group known to be behind is not sent to when the read fails`() {
+        fun refusal(kept: GroupSendState.Stored): SendFailure = try {
+            GroupSendState.forSend(ByteArray(32), kept, now, { SignalGroups.Outcome.Unknown("offline") }, { kept })
+            error("not refused")
+        } catch (e: SendRefused) {
+            e.failure
+        }
+        // A newer revision seen (the owner removed somebody), or the last send said to read it.
+        assertEquals(SendFailure.GroupUnreachable, refusal(state().copy(seenRevision = 8)))
+        assertEquals(SendFailure.GroupUnreachable, refusal(state(stale = true)))
+        // Behind and with expired endorsements too: still refused, not "what we have".
+        assertEquals(SendFailure.GroupUnreachable, refusal(state(stale = true, expiresAt = now - 1)))
     }
 
     @Test

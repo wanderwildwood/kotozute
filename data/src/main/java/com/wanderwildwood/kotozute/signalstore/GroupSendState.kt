@@ -89,10 +89,14 @@ internal object GroupSendState {
      * The group a send goes by: [stored] when [refreshReason] finds nothing to refresh,
      * otherwise what a [fetch] leaves kept ([reload]). See `SignalStore.groupForSend`.
      *
-     * A fetch that could not be made sends with the kept copy when there is one and this
-     * account was a member -- upstream's "Unable to update group send endorsements, using what
-     * we have" -- and is refused as before when there is none. Removed and ended are refused.
-     * A group read but not kept is sent one by one, with nothing to send by.
+     * A fetch that could not be made sends with the kept copy only when that copy's
+     * membership is current -- not [Stored.behind], and this account a member -- so the fetch
+     * was only for endorsements: upstream's "Unable to update group send endorsements, using
+     * what we have" (`GroupSendUtil.sendMessage`), whose group table is already up to date at
+     * that point. A copy known to be behind is refused as master refused every failed fetch,
+     * [SendFailure.GroupUnreachable]: the message shows Not sent with its reason and can be
+     * sent again. Never sent on members known to be out of date. Removed and ended are
+     * refused. A group read but not kept is sent one by one, with nothing to send by.
      *
      * @throws com.wanderwildwood.kotozute.repository.SendRefused as the send used to.
      */
@@ -122,10 +126,11 @@ internal object GroupSendState {
                 com.wanderwildwood.kotozute.repository.SendFailure.GroupEnded
             )
             is SignalGroups.Outcome.Unknown ->
-                if (stored != null && stored.isMember) {
-                    Timber.w("signal group send: could not read the group (%s); sending with the kept copy", outcome.why)
+                if (stored != null && stored.isMember && !stored.behind) {
+                    Timber.w("signal group send: could not refresh the endorsements (%s); sending with the kept copy", outcome.why)
                     stored
                 } else {
+                    Timber.w("signal group send: could not read the group (%s); the kept members are not current, so not sent", outcome.why)
                     throw com.wanderwildwood.kotozute.repository.SendRefused(
                         com.wanderwildwood.kotozute.repository.SendFailure.GroupUnreachable
                     )

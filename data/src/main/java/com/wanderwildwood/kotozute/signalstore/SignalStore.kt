@@ -430,7 +430,11 @@ class SignalStore(private val context: Context) {
             SignalSender(
                 SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT, account, database,
                 SignalDataStore(database, account), connection, contacts
-            ).sendGroupUpdate(bytes, members, NEW_GROUP_REVISION)
+            ).sendGroupUpdate(
+                bytes, members, NEW_GROUP_REVISION,
+                // The group was just read, and kept with its endorsements, by the fetch above.
+                sendState = runCatching { GroupSendStateStore(database).load(bytes) }.getOrNull()?.let { sendRoute(it) }
+            )
         }.onFailure { Timber.w(it, "signal groups: could not tell the members") }.getOrNull()
         // ⚠ Not swallowed, only deferred by two lines: a null here fails the check below and
         // is reported as the group existing while nobody has been told about it. The group is
@@ -461,7 +465,66 @@ class SignalStore(private val context: Context) {
     )
 
     /**
-     * Sends to a group, fetching its membership first.
+     * The group a send goes to, as kept locally, read from the server only when it has to be.
+     *
+     * Upstream reads its own group table for every group send and asks the server only for
+     * what that table says is missing (`GroupSendUtil.sendMessage`). This app asked the server
+     * for the whole group before every message, reaction, deletion and edit -- a request per
+     * send on top of the send, and part of what made larger groups run into Signal's rate
+     * limit. It reads again when [GroupSendState.refreshReason] says so: a newer revision seen,
+     * a change made here, the endorsements missing or within two hours of expiring, or the
+     * server last having said this account is not a member.
+     *
+     * When that read cannot be made (no network, the server having a moment) and a kept copy
+     * exists, the kept copy is used, as upstream sends with "what we have". Only with nothing
+     * kept is it the old refusal. Being removed and the group having ended are still refused.
+     */
+    private fun groupForSend(masterKey: ByteArray): GroupSendState.Stored {
+        val store = GroupSendStateStore(database)
+        val stored = runCatching { store.load(masterKey) }
+            .onFailure { Timber.w(it, "signal group send: could not read the kept group") }
+            .getOrNull()
+        val why = if (stored == null) "not kept yet" else GroupSendState.refreshReason(stored, System.currentTimeMillis())
+        if (stored != null && why == null) return stored
+        Timber.i("signal group send: reading the group first (%s)", why)
+        return when (val outcome = SignalGroups(connection, account, contacts).fetchOutcome(masterKey)) {
+            is SignalGroups.Outcome.Got -> runCatching { store.load(masterKey) }.getOrNull()
+                ?: outcome.group.let { g ->
+                    // Read but not kept: sent one by one, as before, with nothing to send by.
+                    GroupSendState.Stored(
+                        groupId = "", masterKey = masterKey,
+                        distributionId = org.whispersystems.signalservice.api.push.DistributionId.create(),
+                        revision = g.revision, members = g.members, admins = g.admins,
+                        announcementOnly = g.announcementOnly, isMember = true, stale = false,
+                        endorsementsExpireAt = 0L, endorsements = emptyMap()
+                    )
+                }
+            SignalGroups.Outcome.NotAMember -> throw SendRefused(SendFailure.NotInGroup)
+            SignalGroups.Outcome.Gone -> throw SendRefused(SendFailure.GroupEnded)
+            is SignalGroups.Outcome.Unknown ->
+                if (stored != null && stored.isMember) {
+                    Timber.w("signal group send: could not read the group (%s); sending with the kept copy", outcome.why)
+                    stored
+                } else {
+                    throw SendRefused(SendFailure.GroupUnreachable)
+                }
+        }
+    }
+
+    /**
+     * The kept group to send by, or null to send the old way, one by one. Null when the
+     * internal switch [SenderKeySwitch] says so.
+     */
+    private fun sendRoute(group: GroupSendState.Stored): GroupSendState.Stored? =
+        if (SenderKeySwitch.legacyOnly(context)) {
+            Timber.i("signal group send: sender keys switched off; one by one")
+            null
+        } else {
+            group
+        }
+
+    /**
+     * Sends to a group, by the membership kept for it. See [groupForSend].
      *
      * @throws SendRefused naming the reason if it could not be sent.
      */
@@ -491,12 +554,7 @@ class SignalStore(private val context: Context) {
         // nothing to try again; a server that would not answer is a minute's wait. Both used
         // to arrive as "could not read the group's members", which tells somebody to keep
         // retrying something that will never work.
-        val group = when (val outcome = SignalGroups(connection, account, contacts).fetchOutcome(masterKey)) {
-            is SignalGroups.Outcome.Got -> outcome.group
-            SignalGroups.Outcome.NotAMember -> throw SendRefused(SendFailure.NotInGroup)
-            SignalGroups.Outcome.Gone -> throw SendRefused(SendFailure.GroupEnded)
-            is SignalGroups.Outcome.Unknown -> throw SendRefused(SendFailure.GroupUnreachable)
-        }
+        val group = groupForSend(masterKey)
         // An announcement group takes messages from its administrators only. Sending anyway
         // succeeds locally and is discarded by every recipient -- the message is lost behind a
         // tick, with nothing to tell the sender it did not arrive. Refused here instead, where
@@ -516,7 +574,7 @@ class SignalStore(private val context: Context) {
             val r = SignalSender(
                 SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT, account, database,
                 SignalDataStore(database, account), connection, contacts
-            ).sendToGroup(masterKey, members, encoded.body, expiresInSeconds, expireTimerVersion, group.revision, quote, timestamp, encoded.mentions, encoded.styles, attachments, viewOnce)
+            ).sendToGroup(masterKey, members, encoded.body, expiresInSeconds, expireTimerVersion, group.revision, quote, timestamp, encoded.mentions, encoded.styles, attachments, viewOnce, sendRoute(group))
         ) {
             is SignalSender.Result.Sent -> r.timestamp
             is SignalSender.Result.Failed -> throw SendRefused(r.failure)
@@ -565,17 +623,12 @@ class SignalStore(private val context: Context) {
     ): Long {
         connection.connect()
         val result = if (masterKey != null) {
-            val group = when (val outcome = SignalGroups(connection, account, contacts).fetchOutcome(masterKey)) {
-                is SignalGroups.Outcome.Got -> outcome.group
-                SignalGroups.Outcome.NotAMember -> throw SendRefused(SendFailure.NotInGroup)
-                SignalGroups.Outcome.Gone -> throw SendRefused(SendFailure.GroupEnded)
-                is SignalGroups.Outcome.Unknown -> throw SendRefused(SendFailure.GroupUnreachable)
-            }
+            val group = groupForSend(masterKey)
             val self = account.credentials().aci
             val members = group.members
                 .mapNotNull { org.signal.core.models.ServiceId.parseOrNull(it) }
                 .filter { it.toString() != self }
-            callSender().sendExtraToGroup(masterKey, members, group.revision, what, expiresInSeconds, extra)
+            callSender().sendExtraToGroup(masterKey, members, group.revision, what, expiresInSeconds, sendRoute(group), extra)
         } else {
             val serviceId = org.signal.core.models.ServiceId.parseOrNull(threadKey.removePrefix("direct:"))
                 ?: throw IllegalStateException("not a service id")
@@ -617,12 +670,7 @@ class SignalStore(private val context: Context) {
         // nothing to try again; a server that would not answer is a minute's wait. Both used
         // to arrive as "could not read the group's members", which tells somebody to keep
         // retrying something that will never work.
-        val group = when (val outcome = SignalGroups(connection, account, contacts).fetchOutcome(masterKey)) {
-            is SignalGroups.Outcome.Got -> outcome.group
-            SignalGroups.Outcome.NotAMember -> throw SendRefused(SendFailure.NotInGroup)
-            SignalGroups.Outcome.Gone -> throw SendRefused(SendFailure.GroupEnded)
-            is SignalGroups.Outcome.Unknown -> throw SendRefused(SendFailure.GroupUnreachable)
-        }
+        val group = groupForSend(masterKey)
         val members = group.members
             .mapNotNull { org.signal.core.models.ServiceId.parseOrNull(it) }
             .filter { it.toString() != account.credentials().aci }
@@ -630,7 +678,7 @@ class SignalStore(private val context: Context) {
             val result = SignalSender(
                 SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT, account, database,
                 SignalDataStore(database, account), connection, contacts
-            ).sendRemoteDeleteToGroup(masterKey, members, targetSentTimestamp, group.revision)
+            ).sendRemoteDeleteToGroup(masterKey, members, targetSentTimestamp, group.revision, sendRoute(group))
         ) {
             is SignalSender.Result.Sent -> result.timestamp
             is SignalSender.Result.Failed -> throw SendRefused(result.failure)
@@ -652,12 +700,7 @@ class SignalStore(private val context: Context) {
         // nothing to try again; a server that would not answer is a minute's wait. Both used
         // to arrive as "could not read the group's members", which tells somebody to keep
         // retrying something that will never work.
-        val group = when (val outcome = SignalGroups(connection, account, contacts).fetchOutcome(masterKey)) {
-            is SignalGroups.Outcome.Got -> outcome.group
-            SignalGroups.Outcome.NotAMember -> throw SendRefused(SendFailure.NotInGroup)
-            SignalGroups.Outcome.Gone -> throw SendRefused(SendFailure.GroupEnded)
-            is SignalGroups.Outcome.Unknown -> throw SendRefused(SendFailure.GroupUnreachable)
-        }
+        val group = groupForSend(masterKey)
         val members = group.members
             .mapNotNull { org.signal.core.models.ServiceId.parseOrNull(it) }
             .filter { it.toString() != account.credentials().aci }
@@ -665,7 +708,7 @@ class SignalStore(private val context: Context) {
             val result = SignalSender(
                 SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT, account, database,
                 SignalDataStore(database, account), connection, contacts
-            ).sendReactionToGroup(masterKey, members, emoji, remove, author, targetSentTimestamp, group.revision)
+            ).sendReactionToGroup(masterKey, members, emoji, remove, author, targetSentTimestamp, group.revision, sendRoute(group))
         ) {
             is SignalSender.Result.Sent -> result.timestamp
             is SignalSender.Result.Failed -> throw SendRefused(result.failure)
@@ -822,12 +865,7 @@ class SignalStore(private val context: Context) {
     /** The same, to a group, refused where the group itself refuses a message. */
     fun sendEditToGroup(masterKey: ByteArray, targetSentAt: Long, body: String, expiresInSeconds: Int, timerVersion: Int, timestamp: Long): Long {
         connection.connect()
-        val group = when (val outcome = SignalGroups(connection, account, contacts).fetchOutcome(masterKey)) {
-            is SignalGroups.Outcome.Got -> outcome.group
-            SignalGroups.Outcome.NotAMember -> throw SendRefused(SendFailure.NotInGroup)
-            SignalGroups.Outcome.Gone -> throw SendRefused(SendFailure.GroupEnded)
-            is SignalGroups.Outcome.Unknown -> throw SendRefused(SendFailure.GroupUnreachable)
-        }
+        val group = groupForSend(masterKey)
         if (group.announcementOnly && account.credentials().aci !in group.admins) {
             throw SendRefused(SendFailure.AdminsOnly)
         }
@@ -837,7 +875,7 @@ class SignalStore(private val context: Context) {
         return when (val r = SignalSender(
             SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT, account, database,
             SignalDataStore(database, account), connection, contacts
-        ).sendEditToGroup(masterKey, members, group.revision, targetSentAt, body, expiresInSeconds, timerVersion, timestamp)) {
+        ).sendEditToGroup(masterKey, members, group.revision, targetSentAt, body, expiresInSeconds, timerVersion, timestamp, sendRoute(group))) {
             is SignalSender.Result.Sent -> r.timestamp
             is SignalSender.Result.Failed -> throw SendRefused(r.failure)
         }
@@ -975,8 +1013,8 @@ class SignalStore(private val context: Context) {
         val key = android.util.Base64.encodeToString(masterKey, android.util.Base64.NO_WRAP)
         val now = System.currentTimeMillis()
         val members = typingMembers[key]?.takeIf { now - it.first < TYPING_MEMBERS_FOR_MS }?.second ?: run {
-            val group = (SignalGroups(connection, account, contacts).fetchOutcome(masterKey)
-                as? SignalGroups.Outcome.Got)?.group ?: return
+            // The kept group, not a fetch: see [groupForSend].
+            val group = runCatching { groupForSend(masterKey) }.getOrNull() ?: return
             val self = account.credentials().aci
             group.members
                 .mapNotNull { org.signal.core.models.ServiceId.parseOrNull(it) }

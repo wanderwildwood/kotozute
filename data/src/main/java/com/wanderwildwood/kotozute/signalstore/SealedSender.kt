@@ -40,7 +40,15 @@ internal class SealedSender(
     /**
      * @return the access to send with, or null to send identified.
      */
-    fun accessFor(recipientAci: String): SealedSenderAccess? {
+    fun accessFor(recipientAci: String): SealedSenderAccess? =
+        SealedSenderAccess.forIndividual(unidentifiedAccessFor(recipientAci))
+
+    /**
+     * The same access as [accessFor], before it is wrapped for a one-to-one send: what a
+     * sender-key send takes, one per member (`GroupSendUtil`'s `RecipientData.getAccess`), and
+     * what [SealedSenderAccess.forFanOutGroupSend] pairs with each member's group send token.
+     */
+    fun unidentifiedAccessFor(recipientAci: String): UnidentifiedAccess? {
         val mode = effectiveModeFor(recipientAci)
         val profileKeyBytes = contacts.profileKeyFor(recipientAci)
         val accessKey = when (keyFor(mode, profileKeyBytes != null)) {
@@ -69,7 +77,7 @@ internal class SealedSender(
             return null
         }
         return try {
-            SealedSenderAccess.forIndividual(UnidentifiedAccess(accessKey, cert, false))
+            UnidentifiedAccess(accessKey, cert, false)
         } catch (t: Throwable) {
             Timber.w(t, "signal send: could not build sealed sender access; sending identified")
             null
@@ -128,6 +136,16 @@ internal class SealedSender(
      * @return true when a certificate is in hand and further from expiry than [RENEW_MARGIN_MS].
      */
     fun available(): Boolean = senderCertificate() != null
+
+    /**
+     * Our sender certificate, parsed: what a group send signs its sealed envelopes with
+     * (`GroupSendEndorsements.sealedSenderCertificate`). Null when there is none to be had.
+     */
+    fun certificate(): SenderCertificate? = senderCertificate()?.let { bytes ->
+        runCatching { SenderCertificate(bytes) }
+            .onFailure { Timber.w(it, "signal send: our sender certificate would not parse") }
+            .getOrNull()
+    }
 
     /**
      * The certificate, fetched when there is not a usable one already.

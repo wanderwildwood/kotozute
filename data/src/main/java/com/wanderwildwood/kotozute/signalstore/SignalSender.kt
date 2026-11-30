@@ -144,12 +144,19 @@ internal class SignalSender(
          * quietly record `RESENDABLE` for the one send that is not, which is the bug this
          * parameter exists to end.
          */
-        contentHint: ContentHint
+        contentHint: ContentHint,
+        /**
+         * False for a member reached by sender key. That send is authorised by the group's
+         * endorsements, not by their access key, so its success says nothing about how they
+         * take sealed sender -- upstream learns the mode only from one-to-one sends
+         * (`IndividualSendJob`).
+         */
+        learnSealedSender: Boolean = true
     ) {
         if (!result.isSuccess) return
         // What the send taught us about this person's sealed sender. Only a send that
         // actually happened is evidence, which is what the check above already ensures.
-        runCatching {
+        if (learnSealedSender) runCatching {
             sealedSender.recordOutcome(
                 result.address.serviceId.toString(),
                 result.success?.isUnidentified == true
@@ -354,7 +361,9 @@ internal class SignalSender(
         styles: List<BodyStyles.Range> = emptyList(),
         /** As [send]'s: data URIs, uploaded once and pointed to by every member's copy. */
         attachments: List<String> = emptyList(),
-        viewOnce: Boolean = false
+        viewOnce: Boolean = false,
+        /** The group as kept for sending; null sends the old way, one by one. See [sendToMembers]. */
+        sendState: GroupSendState.Stored? = null
     ): Result {
         // A group of only ourselves is not refused: the library still sends our other
         // devices their copy, which is upstream's `onlyTargetIsSelfWithLinkedDevice` in
@@ -411,37 +420,24 @@ internal class SignalSender(
             .build()
 
         val groupIdentifier = groupIdentifierOf(masterKey)
+        val bySenderKey = java.util.Collections.synchronizedSet(mutableSetOf<String>())
         val outcome = GroupSendGuard.run { delivery ->
-            sender.sendDataMessage(
-                members.map { SignalServiceAddress(it) },
-                members.map { sealedSender.accessFor(it.toString()) },
-                false,
-                // RESENDABLE, and now it is true. The hint tells the recipient's client "we
-                // kept this and will send it again if you ask", so on a failed decrypt it
-                // shows nothing and waits rather than writing an error into the thread. That
-                // was a promise this app could not keep until SignalMessageLog existed; it
-                // briefly said DEFAULT instead, which was honest and worse for the reader.
-                ContentHint.RESENDABLE,
-                message,
-                // ⚠ Not EMPTY: these say who the message reached as each member completes, so
-                // a throw after that -- the transcript to this account's other devices, which
-                // the library sends last -- is not mistaken for a send that never left.
-                delivery,
-                delivery,
-                null,
-                // urgent. The server uses this to decide whether to wake a dozing
-                // recipient with a high-priority push. Sent non-urgent, an ordinary
-                // message waits until their phone next connects on its own schedule --
-                // which, on a phone built to stay asleep, is exactly the case where
-                // somebody would say the message never arrived.
-                true
-            )
+            // RESENDABLE, and now it is true. The hint tells the recipient's client "we kept
+            // this and will send it again if you ask", so on a failed decrypt it shows nothing
+            // and waits rather than writing an error into the thread. That was a promise this
+            // app could not keep until SignalMessageLog existed.
+            //
+            // ⚠ [delivery] still says who the message reached as each member completes, by
+            // either route, so a throw after that -- the transcript to this account's other
+            // devices, which the library sends last -- is not mistaken for a send that never
+            // left.
+            sendToMembers(masterKey, members, sendState, message, ContentHint.RESENDABLE, null, delivery, bySenderKey)
         }
         return try {
             when (outcome) {
                 is GroupSendGuard.Outcome.Finished -> {
                     val results = outcome.results
-                    results.forEach { rememberSend(it, timestamp, groupIdentifier, ContentHint.RESENDABLE) }
+                    results.forEach { rememberSend(it, timestamp, groupIdentifier, ContentHint.RESENDABLE, it.address.serviceId.toString() !in bySenderKey) }
                     results.forEach { noteIfNotRegistered(it) }
                     val failed = results.filterNot { it.isSuccess }
                     when {
@@ -478,7 +474,7 @@ internal class SignalSender(
                 // one-to-one send has had since 1.35.47 ([Delivery]), with the part it could
                 // not do there: the transcript is kept and sent later, under this timestamp.
                 is GroupSendGuard.Outcome.ReachedThenThrew -> {
-                    outcome.results.forEach { rememberSend(it, timestamp, groupIdentifier, ContentHint.RESENDABLE) }
+                    outcome.results.forEach { rememberSend(it, timestamp, groupIdentifier, ContentHint.RESENDABLE, it.address.serviceId.toString() !in bySenderKey) }
                     outcome.results.forEach { noteIfNotRegistered(it) }
                     Timber.w(
                         outcome.failure, "signal send: reached %d of %d group members ts=%d, then threw %s",
@@ -498,6 +494,217 @@ internal class SignalSender(
             Timber.w(t, "signal send: group send threw")
             failed(t)
         }
+    }
+
+    /**
+     * One group message to [targets]: by sender key to the members who can take it, one by one
+     * to the rest. Upstream's `GroupSendUtil.sendMessage`, step for step; the split itself is
+     * [GroupSendState.split].
+     *
+     * By sender key the message is encrypted once and the server fans it out, authorised by
+     * the members' group send endorsements; the library (`sendGroupDataMessage`) first sends
+     * our key, one to one and sealed, to every device that does not yet have it -- and to
+     * nobody else -- records who now holds it, fixes sessions and retries on mismatched (409)
+     * or stale (410) devices up to four times, and sends this account's other devices their
+     * transcript. One by one is the old fan-out, a request per member.
+     *
+     * Falls back to one by one for the sender-key members, as upstream does, when the server
+     * refuses the endorsements (401: `InvalidUnidentifiedAccessHeaderException`), when it says
+     * somebody is not registered (`NotFoundException`), or on a session or key the library
+     * cannot use. The first two also mark the kept group stale, so the next send reads it and
+     * its endorsements again. Anything else is thrown, exactly as the old send threw it.
+     *
+     * [state] null is the old send exactly: everybody one by one, sealed as before.
+     *
+     * [delivery] hears every member as they are reached, by either route; it is told the
+     * members are done only after the last route has run, so a throw from a transcript is told
+     * apart from a member never reached (see [GroupSendGuard]). A transcript refused after the
+     * sender-key members had the message does not stop the one-by-one members being sent to;
+     * it is thrown once they have been. [bySenderKey] collects whom sender key reached.
+     */
+    private fun sendToMembers(
+        masterKey: ByteArray,
+        targets: List<ServiceId>,
+        state: GroupSendState.Stored?,
+        message: SignalServiceDataMessage,
+        contentHint: ContentHint,
+        editTargetSentAt: Long?,
+        delivery: GroupSendGuard.Delivery,
+        bySenderKey: MutableSet<String>
+    ): List<SendMessageResult> {
+        val split = GroupSendState.split(targets, state) { id ->
+            runCatching { contacts.isUnregistered(id.toString()) }.getOrDefault(false)
+        }
+        Timber.i(
+            "signal group send: %s; %d one by one, %d not registered",
+            split.why, split.legacy.size, split.unregistered.size
+        )
+
+        val certificate = if (state != null) sealedSender.certificate() else null
+        val secretParams = if (state != null) {
+            runCatching {
+                org.signal.libsignal.zkgroup.groups.GroupSecretParams.deriveFromMasterKey(
+                    org.signal.libsignal.zkgroup.groups.GroupMasterKey(masterKey)
+                )
+            }.getOrNull()
+        } else {
+            null
+        }
+        val endorsements = if (state != null && certificate != null && secretParams != null) {
+            endorsementsFor(state, certificate, secretParams)
+        } else {
+            null
+        }
+
+        val results = mutableListOf<SendMessageResult>()
+        var legacy: List<ServiceId> = split.legacy
+        var senderKeyWent = false
+        var transcriptRefused: Throwable? = null
+
+        if (state != null && split.senderKey.isNotEmpty()) {
+            if (endorsements == null) {
+                Timber.w("signal group send: the endorsements or our certificate are unusable; one by one for everybody")
+                legacy = split.senderKey + legacy
+            } else {
+                rotateIfOld(state)
+                val legacyPending = legacy.isNotEmpty()
+                val reached = java.util.concurrent.atomic.AtomicBoolean(false)
+                try {
+                    val sent: List<SendMessageResult> = try {
+                        sender.sendGroupDataMessage(
+                            state.distributionId,
+                            split.senderKey.map { SignalServiceAddress(it) },
+                            split.senderKey.map { sealedSender.unidentifiedAccessFor(it.toString()) },
+                            endorsements,
+                            false,
+                            contentHint,
+                            message,
+                            SignalServiceMessageSender.SenderKeyGroupEvents.EMPTY,
+                            // urgent, as every group send here is
+                            true,
+                            false,
+                            editTargetSentAt?.let {
+                                org.whispersystems.signalservice.api.messages.SignalServiceEditMessage(it, message)
+                            },
+                            org.whispersystems.signalservice.internal.push.http.PartialSendBatchCompleteListener { batch ->
+                                batch.forEach { delivery.onPartialSendComplete(it) }
+                                reached.set(true)
+                                if (!legacyPending) delivery.onMessageSent()
+                            }
+                        )
+                    } catch (t: Throwable) {
+                        // The members had it and the transcript after it was refused: a sent
+                        // message. Kept to throw once the rest have been sent to.
+                        if (!reached.get()) throw t
+                        transcriptRefused = t
+                        delivery.results()
+                    }
+                    results += sent
+                    senderKeyWent = true
+                    sent.filter { it.isSuccess }.forEach { bySenderKey += it.address.serviceId.toString() }
+                    Timber.i(
+                        "signal group send: sender key reached %d of %d",
+                        sent.count { it.isSuccess }, split.senderKey.size
+                    )
+                } catch (e: org.whispersystems.signalservice.internal.push.exceptions.InvalidUnidentifiedAccessHeaderException) {
+                    Timber.w(e, "signal group send: the server refused the endorsements; one by one, and the group is read again next time")
+                    legacy = split.senderKey + legacy
+                    markGroupStale(masterKey)
+                } catch (e: org.whispersystems.signalservice.api.push.exceptions.NotFoundException) {
+                    Timber.w(e, "signal group send: somebody is not registered; one by one, and the group is read again next time")
+                    legacy = split.senderKey + legacy
+                    markGroupStale(masterKey)
+                } catch (e: org.signal.libsignal.protocol.NoSessionException) {
+                    Timber.w(e, "signal group send: no session; one by one")
+                    legacy = split.senderKey + legacy
+                } catch (e: org.signal.libsignal.protocol.InvalidKeyException) {
+                    Timber.w(e, "signal group send: invalid key; one by one")
+                    legacy = split.senderKey + legacy
+                } catch (e: org.signal.libsignal.protocol.InvalidRegistrationIdException) {
+                    Timber.w(e, "signal group send: invalid registration id; one by one")
+                    legacy = split.senderKey + legacy
+                }
+            }
+        }
+
+        // A group of only ourselves still goes one by one, to nobody: the library then sends
+        // our other devices their copy, which is upstream's `onlyTargetIsSelfWithLinkedDevice`.
+        if (legacy.isNotEmpty() || !senderKeyWent) {
+            val addresses = legacy.map { SignalServiceAddress(it) }
+            val accesses = if (state == null) {
+                legacy.map { sealedSender.accessFor(it.toString()) }
+            } else {
+                // Upstream's `SealedSenderAccess.forFanOutGroupSend`: their access key first,
+                // their group send token where they have no access key or it is refused.
+                org.signal.network.crypto.SealedSenderAccess.forFanOutGroupSend(
+                    endorsements?.forIndividuals(addresses),
+                    certificate,
+                    legacy.map { sealedSender.unidentifiedAccessFor(it.toString()) }
+                )
+            }
+            // Upstream marks the second route a recipient update, so other devices merge its
+            // transcript into the first rather than showing the message twice.
+            val recipientUpdate = senderKeyWent
+            val sent = if (editTargetSentAt != null) {
+                sender.sendEditMessage(
+                    addresses, accesses, recipientUpdate, contentHint, message,
+                    delivery, delivery, null, true, editTargetSentAt
+                )
+            } else {
+                sender.sendDataMessage(
+                    addresses, accesses, recipientUpdate, contentHint, message,
+                    delivery, delivery, null, true
+                )
+            }
+            results += sent
+        }
+
+        results += split.unregistered.map { SendMessageResult.unregisteredFailure(SignalServiceAddress(it)) }
+        transcriptRefused?.let { throw it }
+        return results
+    }
+
+    /**
+     * The kept endorsements in the form the library takes, or null when there are none usable.
+     * A member whose endorsement will not parse is left out, and so goes one by one.
+     */
+    private fun endorsementsFor(
+        state: GroupSendState.Stored,
+        certificate: org.signal.libsignal.metadata.certificate.SenderCertificate,
+        secretParams: org.signal.libsignal.zkgroup.groups.GroupSecretParams
+    ): org.whispersystems.signalservice.api.groupsv2.GroupSendEndorsements? {
+        if (state.endorsementsExpireAt == 0L || state.endorsements.isEmpty()) return null
+        val parsed = state.endorsements.mapNotNull { (aci, bytes) ->
+            val id = ServiceId.ACI.parseOrNull(aci) ?: return@mapNotNull null
+            runCatching { id to org.signal.libsignal.zkgroup.groupsend.GroupSendEndorsement(bytes) }
+                .onFailure { Timber.w(it, "signal group send: an endorsement would not parse") }
+                .getOrNull()
+        }.toMap()
+        if (parsed.isEmpty()) return null
+        return org.whispersystems.signalservice.api.groupsv2.GroupSendEndorsements(
+            state.endorsementsExpireAt, parsed, certificate, secretParams
+        )
+    }
+
+    /**
+     * Replaces our key for this group when it is older than upstream allows, before it is used
+     * again. See [GroupSendState.keyTooOld]. Best effort: a key that could not be aged is used.
+     */
+    private fun rotateIfOld(state: GroupSendState.Stored) {
+        runCatching {
+            val self = credentials.aci?.toString() ?: return
+            val store = GroupSendStateStore(db)
+            val created = store.ourKeyCreatedAt(state.distributionId, self, credentials.deviceId)
+            if (GroupSendState.keyTooOld(created, System.currentTimeMillis())) {
+                Timber.w("signal sender key: our key for a group is over %d days old; rotating", GroupSendState.SENDER_KEY_MAX_AGE_MS / 86_400_000L)
+                store.rotate(state.distributionId, self)
+            }
+        }.onFailure { Timber.w(it, "signal sender key: could not check our key's age") }
+    }
+
+    private fun markGroupStale(masterKey: ByteArray) {
+        runCatching { GroupSendStateStore(db).markStale(masterKey) }
+            .onFailure { Timber.w(it, "signal group send: could not mark the group to be read again") }
     }
 
     /**
@@ -686,7 +893,9 @@ internal class SignalSender(
          * a member applies the change straight from the message; without it, they fetch the
          * group -- which works, and is a round trip for every member.
          */
-        signedChange: ByteArray? = null
+        signedChange: ByteArray? = null,
+        /** As [sendToGroup]'s. */
+        sendState: GroupSendState.Stored? = null
     ): Result {
         // A group of only ourselves still tells our other devices, as a message to it does.
         val timestamp = System.currentTimeMillis()
@@ -704,22 +913,18 @@ internal class SignalSender(
             .build()
 
         return try {
-            val results = sender.sendDataMessage(
-                members.map { SignalServiceAddress(it) },
-                members.map { sealedSender.accessFor(it.toString()) },
-                false,
-                ContentHint.IMPLICIT,
-                message,
-                SignalServiceMessageSender.LegacyGroupEvents.EMPTY,
-                null,
-                null,
-                // Urgent, as upstream's is: `OutgoingMessage.groupUpdateMessage` takes the
-                // default and the default is true. Being added to a group is worth waking a
-                // phone for -- it is the only notice the phone will get.
-                true
+            // Urgent, as upstream's is: `OutgoingMessage.groupUpdateMessage` takes the default
+            // and the default is true. Being added to a group is worth waking a phone for -- it
+            // is the only notice the phone will get. Through [sendToMembers] like every group
+            // send, as upstream's `PushGroupSendJob` sends updates through `GroupSendUtil`;
+            // somebody just removed is not a member in the kept state and goes one by one.
+            val bySenderKey = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+            val results = sendToMembers(
+                masterKey, members, sendState, message, ContentHint.IMPLICIT, null,
+                GroupSendGuard.Delivery(), bySenderKey
             )
             val groupIdentifier = groupIdentifierOf(masterKey)
-            results.forEach { rememberSend(it, timestamp, groupIdentifier, ContentHint.IMPLICIT) }
+            results.forEach { rememberSend(it, timestamp, groupIdentifier, ContentHint.IMPLICIT, it.address.serviceId.toString() !in bySenderKey) }
             results.forEach { noteIfNotRegistered(it) }
             val failed = results.filterNot { it.isSuccess }
             when {
@@ -1754,6 +1959,8 @@ internal class SignalSender(
         revision: Int,
         what: String,
         expiresInSeconds: Int = 0,
+        /** As [sendToGroup]'s. */
+        sendState: GroupSendState.Stored? = null,
         extra: SignalServiceDataMessage.Builder.() -> Unit
     ): Result {
         val timestamp = System.currentTimeMillis()
@@ -1768,19 +1975,13 @@ internal class SignalSender(
             .apply(extra)
             .build()
         return try {
-            val results = sender.sendDataMessage(
-                members.map { SignalServiceAddress(it) },
-                members.map { sealedSender.accessFor(it.toString()) },
-                false,
-                ContentHint.RESENDABLE,
-                message,
-                SignalServiceMessageSender.LegacyGroupEvents.EMPTY,
-                null,
-                null,
-                true
+            val bySenderKey = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+            val results = sendToMembers(
+                masterKey, members, sendState, message, ContentHint.RESENDABLE, null,
+                GroupSendGuard.Delivery(), bySenderKey
             )
             val groupIdentifier = groupIdentifierOf(masterKey)
-            results.forEach { rememberSend(it, timestamp, groupIdentifier, ContentHint.RESENDABLE) }
+            results.forEach { rememberSend(it, timestamp, groupIdentifier, ContentHint.RESENDABLE, it.address.serviceId.toString() !in bySenderKey) }
             results.forEach { noteIfNotRegistered(it) }
             val failed = results.filterNot { it.isSuccess }
             if (failed.isNotEmpty() && failed.size == results.size) {
@@ -1804,7 +2005,9 @@ internal class SignalSender(
         targetAuthor: ServiceId,
         targetSentTimestamp: Long,
         /** The group's current revision; see the note in the body. */
-        revision: Int
+        revision: Int,
+        /** As [sendToGroup]'s. */
+        sendState: GroupSendState.Stored? = null
     ): Result {
         if (members.isEmpty()) return Result.Failed(SendFailure.NoReachableMembers)
         val timestamp = System.currentTimeMillis()
@@ -1832,25 +2035,15 @@ internal class SignalSender(
             .build()
 
         return try {
-            val results = sender.sendDataMessage(
-                members.map { SignalServiceAddress(it) },
-                members.map { sealedSender.accessFor(it.toString()) },
-                false,
-                ContentHint.RESENDABLE,
-                message,
-                SignalServiceMessageSender.LegacyGroupEvents.EMPTY,
-                null,
-                null,
-                // urgent. The server uses this to decide whether to wake a dozing
-                // recipient with a high-priority push. Sent non-urgent, an ordinary
-                // message waits until their phone next connects on its own schedule --
-                // which, on a phone built to stay asleep, is exactly the case where
-                // somebody would say the message never arrived.
-                true
+            // Urgent, as every group send here is: see [sendToMembers].
+            val bySenderKey = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+            val results = sendToMembers(
+                masterKey, members, sendState, message, ContentHint.RESENDABLE, null,
+                GroupSendGuard.Delivery(), bySenderKey
             )
             // Logged for the same reason as the one-to-one reaction above.
             val reactionGroupId = groupIdentifierOf(masterKey)
-            results.forEach { rememberSend(it, timestamp, reactionGroupId, ContentHint.RESENDABLE) }
+            results.forEach { rememberSend(it, timestamp, reactionGroupId, ContentHint.RESENDABLE, it.address.serviceId.toString() !in bySenderKey) }
             results.forEach { noteIfNotRegistered(it) }
             val failed = results.filterNot { it.isSuccess }
             // ⚠ Some got it is **sent**, not failed. The group message path was fixed for this
@@ -1944,7 +2137,9 @@ internal class SignalSender(
         members: List<ServiceId>,
         targetSentTimestamp: Long,
         /** The group's current revision; see the note in the body. */
-        revision: Int
+        revision: Int,
+        /** As [sendToGroup]'s. */
+        sendState: GroupSendState.Stored? = null
     ): Result {
         if (members.isEmpty()) return Result.Failed(SendFailure.NoReachableMembers)
         val timestamp = System.currentTimeMillis()
@@ -1966,20 +2161,14 @@ internal class SignalSender(
             .build()
 
         return try {
-            val results = sender.sendDataMessage(
-                members.map { SignalServiceAddress(it) },
-                members.map { sealedSender.accessFor(it.toString()) },
-                false,
-                ContentHint.RESENDABLE,
-                message,
-                SignalServiceMessageSender.LegacyGroupEvents.EMPTY,
-                null,
-                null,
-                true
+            val bySenderKey = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+            val results = sendToMembers(
+                masterKey, members, sendState, message, ContentHint.RESENDABLE, null,
+                GroupSendGuard.Delivery(), bySenderKey
             )
             // A withdrawal that cannot be resent is a withdrawal somebody never receives.
             val deleteGroupId = groupIdentifierOf(masterKey)
-            results.forEach { rememberSend(it, timestamp, deleteGroupId, ContentHint.RESENDABLE) }
+            results.forEach { rememberSend(it, timestamp, deleteGroupId, ContentHint.RESENDABLE, it.address.serviceId.toString() !in bySenderKey) }
             results.forEach { noteIfNotRegistered(it) }
             val failed = results.filterNot { it.isSuccess }
             // ⚠ Some got it is **sent**, not failed. The group message path was fixed for this
@@ -2236,7 +2425,9 @@ internal class SignalSender(
         body: String,
         expiresInSeconds: Int,
         expireTimerVersion: Int,
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        /** As [sendToGroup]'s. */
+        sendState: GroupSendState.Stored? = null
     ): Result {
         if (members.isEmpty()) return Result.Failed(SendFailure.NoReachableMembers)
         refuseIfTooLong(body)?.let { return it }
@@ -2253,17 +2444,9 @@ internal class SignalSender(
             .withExpireTimerVersion(expireTimerVersion)
             .build()
         return try {
-            val results = sender.sendEditMessage(
-                members.map { SignalServiceAddress(it) },
-                members.map { sealedSender.accessFor(it.toString()) },
-                false,
-                ContentHint.RESENDABLE,
-                message,
-                SignalServiceMessageSender.LegacyGroupEvents.EMPTY,
-                null,
-                null,
-                true,
-                targetSentAt
+            val results = sendToMembers(
+                masterKey, members, sendState, message, ContentHint.RESENDABLE, targetSentAt,
+                GroupSendGuard.Delivery(), java.util.Collections.synchronizedSet(mutableSetOf<String>())
             )
             val failedOnes = results.filterNot { it.isSuccess }
             if (failedOnes.size < results.size) Result.Sent(timestamp)
@@ -2468,6 +2651,10 @@ internal class SignalSender(
                         c.retryAfterMilliseconds.orElse(null)
                     is org.whispersystems.signalservice.api.push.exceptions.ProofRequiredException ->
                         c.retryAfterSeconds * 1000L
+                    // What a multi-recipient (sender-key) send throws when the server says when
+                    // to come back (`SignalServiceMessageSender.sendGroupMessage`).
+                    is org.whispersystems.signalservice.api.push.exceptions.RetryNetworkException ->
+                        c.retryAfterMs.takeIf { it > 0 }
                     else -> null
                 }
             }

@@ -2728,10 +2728,12 @@ internal class SignalReceiver(
      */
     private fun completeResetWith(recipient: String) {
         val sent = runCatching {
-            SignalSender(
-                SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT,
-                accounts, db, protocol, connection, contacts
-            ).sendNullMessage(org.signal.core.models.ServiceId.parseOrThrow(recipient))
+            SendTimings.during(SendTimings.Activity.NULL_MESSAGE) {
+                SignalSender(
+                    SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT,
+                    accounts, db, protocol, connection, contacts
+                ).sendNullMessage(org.signal.core.models.ServiceId.parseOrThrow(recipient))
+            }
         }.onFailure {
             Timber.w(it, "signal retry: the null message threw")
         }.getOrNull() is SignalSender.Result.Sent
@@ -2781,10 +2783,12 @@ internal class SignalReceiver(
         // that raises nothing, so this used to log "asked our own account for a fresh
         // session (Failed(...))" and count it as done.
         val sent = runCatching {
-            SignalSender(
-                SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT,
-                accounts, db, protocol, connection, contacts
-            ).sendNullMessage(org.signal.core.models.ServiceId.parseOrThrow(self))
+            SendTimings.during(SendTimings.Activity.NULL_MESSAGE) {
+                SignalSender(
+                    SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT,
+                    accounts, db, protocol, connection, contacts
+                ).sendNullMessage(org.signal.core.models.ServiceId.parseOrThrow(self))
+            }
         }.onFailure {
             Timber.w(it, "signal session: asking for a fresh session threw")
         }.getOrNull() is SignalSender.Result.Sent

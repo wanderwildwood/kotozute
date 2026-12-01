@@ -1813,6 +1813,8 @@ class SignalThreadActivity : QkThemedActivity() {
         val quoteTs = replyingTo
         // The message itself tells them the typing is over.
         signalRepo.stoppedComposing(threadKey, sent = true)
+        // Measurement only: the send's timing line counts from this press. See SendTimings.
+        com.wanderwildwood.kotozute.signalstore.SendTimings.noteTap()
         thread(isDaemon = true) {
             // Whether the words before a view-once picture are past the composer, sent or kept
             // as not sent. Until then the picture has not been tried and stays where it is.

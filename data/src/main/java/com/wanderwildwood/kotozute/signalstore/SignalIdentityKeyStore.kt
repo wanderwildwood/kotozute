@@ -457,7 +457,8 @@ internal class SignalIdentityKeyStore(
     }
 
     private inline fun <T> java.util.concurrent.locks.ReentrantLock.withLockReentrant(body: () -> T): T {
-        lock()
+        // As `lock()`; a wait is told to this thread's send, if it is one. See [SendTimings].
+        SendTimings.lockStore(this)
         try {
             return body()
         } finally {

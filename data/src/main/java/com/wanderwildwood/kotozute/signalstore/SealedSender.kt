@@ -168,6 +168,7 @@ internal class SealedSender(
         // anyone who knows us only by username or through a group it hands them a phone
         // number they did not have. Signal uses this variant for exactly that reason, and
         // there is no case where including the number is the more private choice.
+        SendTimings.current()?.count(SendTimings.Stage.CERTIFICATE, SendTimings.Count.CERT_FETCHED)
         return when (val result = connection.certificates.getSenderCertificateForPhoneNumberPrivacy()) {
             is NetworkResult.Success -> result.result.also { bytes ->
                 synchronized(Companion) {

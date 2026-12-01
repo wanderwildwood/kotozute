@@ -44,6 +44,19 @@ internal class SignalSender(
     private val sealedSender by lazy { SealedSender(connection, contacts) }
 
     /**
+     * The user's send this sender was built for, when it was built on that send's thread; null
+     * for every other use (receipts, resends, null messages). Measurement only: see
+     * [SendTimings]. Held here because the library runs parts of a send on its own threads.
+     */
+    private val timing: SendTimings.Send? = SendTimings.current()
+
+    /** [block] as one network stage of [timing], or simply [block]. */
+    private inline fun <T> net(stage: SendTimings.Stage, block: () -> T): T {
+        val t = timing ?: return block()
+        return t.network(stage, block)
+    }
+
+    /**
      * This account's profile key, on every message this device sends.
      *
      * Signal puts it on outgoing messages to anyone you have chosen to write to, and sending
@@ -298,7 +311,8 @@ internal class SignalSender(
 
     /** The store's own lock, for the same reason the receiver uses it. See [SignalReceiver]. */
     private val sessionLock = SignalSessionLock {
-        db.lock.lock()
+        // As `db.lock.lock()`, with any wait told to the send this sender is for.
+        SendTimings.lockStore(db.lock, timing)
         SignalSessionLock.Lock { db.lock.unlock() }
     }
 
@@ -339,9 +353,11 @@ internal class SignalSender(
         if (!keysFreshEnoughToSend()) {
             throw SendRefused(SendFailure.KeysStale)
         }
+        timing?.lap(SendTimings.Stage.KEYS_FRESH)
         if (!sealedSender.available()) {
             throw SendRefused(SendFailure.NoCertificate)
         }
+        timing?.lap(SendTimings.Stage.CERTIFICATE)
         val socket = PushServiceSocket(configuration, credentials, userAgent, true)
         val aci = credentials.aci ?: error("not linked")
         SignalServiceMessageSender(
@@ -372,7 +388,7 @@ internal class SignalSender(
             // What uploads an attachment that has a resumable upload spec. Upstream took the
             // upload out of `PushServiceSocket` and hands the sender its `CdnService`.
             connection.cdn
-        )
+        ).also { timing?.lap(SendTimings.Stage.SENDER_BUILD) }
     }
 
     /**
@@ -474,6 +490,7 @@ internal class SignalSender(
 
         val groupIdentifier = groupIdentifierOf(masterKey)
         val bySenderKey = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+        timing?.lap(SendTimings.Stage.PREPARE)
         val outcome = GroupSendGuard.run { delivery ->
             // RESENDABLE, and now it is true. The hint tells the recipient's client "we kept
             // this and will send it again if you ask", so on a failed decrypt it shows nothing
@@ -589,6 +606,7 @@ internal class SignalSender(
             runCatching { contacts.isUnregistered(id.toString()) }.getOrDefault(false)
         }
         Timber.i("signal group send: %s; %d one by one", split.why, split.legacy.size)
+        timing?.lap(SendTimings.Stage.SPLIT)
 
         // Needed only where there are endorsements to send with, by either route.
         val certificate = if (state != null && state.endorsementsExpireAt > 0L) {
@@ -610,16 +628,18 @@ internal class SignalSender(
         } else {
             null
         }
+        timing?.lap(SendTimings.Stage.ENDORSE)
 
         val route = GroupRoute(object : GroupRoute.Io {
             override fun rotateIfOld() {
                 if (state != null) this@SignalSender.rotateIfOld(state)
+                timing?.lap(SendTimings.Stage.ROTATE)
             }
 
             override fun senderKey(
                 targets: List<ServiceId>,
                 reached: (List<SendMessageResult>) -> Unit
-            ): List<SendMessageResult> = countingKeysHandedOut(state!!.distributionId) {
+            ): List<SendMessageResult> = net(SendTimings.Stage.SENDER_KEY) { countingKeysHandedOut(state!!.distributionId) {
                 sender.sendGroupDataMessage(
                     state!!.distributionId,
                     targets.map { SignalServiceAddress(it) },
@@ -639,13 +659,14 @@ internal class SignalSender(
                         reached(batch)
                     }
                 )
-            }
+            } }
 
             override fun legacy(
                 targets: List<ServiceId>,
                 recipientUpdate: Boolean,
                 delivery: GroupSendGuard.Delivery
             ): List<SendMessageResult> {
+                timing?.oneByOne(targets.size)
                 val addresses = targets.map { SignalServiceAddress(it) }
                 val accesses = if (state == null) {
                     targets.map { sealedSender.accessFor(it.toString()) }
@@ -659,16 +680,19 @@ internal class SignalSender(
                         targets.map { sealedSender.unidentifiedAccessFor(it.toString()) }
                     )
                 }
-                return if (editTargetSentAt != null) {
-                    sender.sendEditMessage(
-                        addresses, accesses, recipientUpdate, contentHint, message,
-                        delivery, delivery, null, true, editTargetSentAt
-                    )
-                } else {
-                    sender.sendDataMessage(
-                        addresses, accesses, recipientUpdate, contentHint, message,
-                        delivery, delivery, null, true
-                    )
+                timing?.lap(SendTimings.Stage.ACCESS)
+                return net(SendTimings.Stage.ONE_BY_ONE) {
+                    if (editTargetSentAt != null) {
+                        sender.sendEditMessage(
+                            addresses, accesses, recipientUpdate, contentHint, message,
+                            delivery, delivery, null, true, editTargetSentAt
+                        )
+                    } else {
+                        sender.sendDataMessage(
+                            addresses, accesses, recipientUpdate, contentHint, message,
+                            delivery, delivery, null, true
+                        )
+                    }
                 }
             }
 
@@ -679,6 +703,7 @@ internal class SignalSender(
         // hand-out of our key and its record of who now holds it, and the send itself. See
         // [GroupSendLocks] for why, and for the lock order.
         return GroupSendLocks.withGroup(GroupSendState.groupIdOf(masterKey)) {
+            timing?.lap(SendTimings.Stage.GROUP_LOCK)
             // What was decided before the lock may have moved while waiting for it: a fetch that
             // found somebody gone has rotated the key and changed the members. Then nobody is
             // handed the key on this send's (older) list of members; it goes one by one.
@@ -2351,19 +2376,30 @@ internal class SignalSender(
         //
         // The local copy is filed by the caller either way, so nothing is lost when this
         // sends nothing: with no other devices there is genuinely nobody to tell.
-        if (isSelf(recipient)) return sendToSelf(message, timestamp)
+        if (isSelf(recipient)) {
+            timing?.kind(SendTimings.Kind.SELF)
+            timing?.lap(SendTimings.Stage.PREPARE)
+            return sendToSelf(message, timestamp)
+        }
+        timing?.lap(SendTimings.Stage.PREPARE)
 
         val delivery = Delivery()
         return try {
+            // Measurement only: the sender is built first (it was, a line later, before), so
+            // its key, certificate and build steps are timed apart from the send. Nothing
+            // between here and there has a side effect.
+            val messageSender = sender
             val owedProof = owesPniProof(recipient)
-            val result: SendMessageResult = sender.sendDataMessage(
+            // Sealed sender when we can, identified when we cannot. Null here is not a
+            // decision to leak: it means this person has not shared their profile with us,
+            // or the certificate could not be fetched, and Signal's own clients fall back
+            // the same way. Refusing to send instead would trade a metadata leak for a
+            // message that never arrives.
+            val access = sealedSender.accessFor(recipient.toString())
+            timing?.lap(SendTimings.Stage.ACCESS)
+            val result: SendMessageResult = net(SendTimings.Stage.SEND) { messageSender.sendDataMessage(
                 SignalServiceAddress(recipient),
-                // Sealed sender when we can, identified when we cannot. Null here is not a
-                // decision to leak: it means this person has not shared their profile with us,
-                // or the certificate could not be fetched, and Signal's own clients fall back
-                // the same way. Refusing to send instead would trade a metadata leak for a
-                // message that never arrives.
-                sealedSender.accessFor(recipient.toString()),
+                access,
                 ContentHint.RESENDABLE,
                 message,
                 delivery,
@@ -2385,7 +2421,7 @@ internal class SignalSender(
                 // this account's PNI to people who only ever knew its account id, which is the
                 // opposite of what the ACI-only sender certificate here is chosen to avoid.
                 owedProof
-            )
+            ) }
             rememberSend(result, timestamp, null, ContentHint.RESENDABLE)
             clearPniProofIfSent(recipient, owedProof, result.isSuccess)
             if (result.isSuccess) {
@@ -2571,7 +2607,8 @@ internal class SignalSender(
     }
 
     private fun sendToSelf(message: SignalServiceDataMessage, timestamp: Long): Result = try {
-        val result = sender.sendSyncMessage(message)
+        val messageSender = sender
+        val result = net(SendTimings.Stage.SEND) { messageSender.sendSyncMessage(message) }
         if (result.isSuccess) {
             Timber.i("signal send: note to self filed ts=%d", timestamp)
             Result.Sent(timestamp)

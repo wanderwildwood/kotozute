@@ -332,7 +332,10 @@ class SignalStore(private val context: Context) {
         return result is org.signal.network.NetworkResult.Success
     }
 
-    private fun runPreKeys(maintenanceOnly: Boolean): String {
+    private fun runPreKeys(maintenanceOnly: Boolean): String =
+        SendTimings.during(SendTimings.Activity.PREKEYS) { runPreKeysNow(maintenanceOnly) }
+
+    private fun runPreKeysNow(maintenanceOnly: Boolean): String {
         connection.connect()
         return try {
             val uploader = PreKeyUploader(
@@ -396,6 +399,9 @@ class SignalStore(private val context: Context) {
         // reading continuously -- and joining in would only take messages away from it.
         if (!socketReader.tryLock()) return "already listening"
         connection.connect()
+        // Marked so a slow send can say a drain was running beside it; left in the finally
+        // below, so entered only once nothing before the try can throw past it.
+        SendTimings.enter(SendTimings.Activity.DRAIN)
         return try {
             val result = SignalReceiver(
                 database, account, SignalDataStore(database, account), connection,
@@ -410,6 +416,7 @@ class SignalStore(private val context: Context) {
             // calls readMessageBatch -- so it holds the lock for the duration and must give
             // it back. The socket itself stays open: it is shared, and closing is
             // [disconnect].
+            SendTimings.leave(SendTimings.Activity.DRAIN)
             socketReader.unlock()
         }
     }
@@ -522,7 +529,10 @@ class SignalStore(private val context: Context) {
                 .onFailure { Timber.w(it, "signal group send: could not read the kept group") }
                 .getOrNull(),
             now = System.currentTimeMillis(),
-            fetch = { SignalGroups(connection, account, contacts).fetchOutcome(masterKey) },
+            fetch = {
+                SendTimings.current()?.count(SendTimings.Stage.GROUP_READ, SendTimings.Count.GROUP_FETCHED)
+                SignalGroups(connection, account, contacts).fetchOutcome(masterKey)
+            },
             reload = { runCatching { store.load(masterKey) }.getOrNull() },
             legacyOnly = legacyOnly
         )
@@ -567,12 +577,13 @@ class SignalStore(private val context: Context) {
         // whatever the network says, and checking it after connecting kept the person waiting
         // half a minute to be told so. [SignalSender.sendToGroup] keeps the same check as the backstop.
         if (SignalSender.isBodyTooLong(body)) throw SendRefused(SendFailure.TooLong)
-        connection.connect()
+        timedConnect()
         // ⚠ Which kind of "no" matters. Being removed from a group is permanent and there is
         // nothing to try again; a server that would not answer is a minute's wait. Both used
         // to arrive as "could not read the group's members", which tells somebody to keep
         // retrying something that will never work.
         val group = groupForSend(masterKey)
+        SendTimings.current()?.lap(SendTimings.Stage.GROUP_READ)
         // An announcement group takes messages from its administrators only. Sending anyway
         // succeeds locally and is discarded by every recipient -- the message is lost behind a
         // tick, with nothing to tell the sender it did not arrive. Refused here instead, where
@@ -588,6 +599,10 @@ class SignalStore(private val context: Context) {
         // Every member can be mentioned, including one who has never written here: the group
         // has just said who is in it.
         val encoded = OutgoingMentions.encode(body, memberNames(members.map { it.toString() }) + mentionNames, styles)
+        SendTimings.current()?.let { t ->
+            t.recipients(members.size)
+            t.lap(SendTimings.Stage.MEMBER_NAMES)
+        }
         return when (
             val r = SignalSender(
                 SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT, account, database,
@@ -1203,7 +1218,9 @@ class SignalStore(private val context: Context) {
      *
      * @return how many went.
      */
-    fun retryOwedResends(): Int {
+    fun retryOwedResends(): Int = SendTimings.during(SendTimings.Activity.RESENDS) { retryOwedResendsNow() }
+
+    private fun retryOwedResendsNow(): Int {
         val log = SignalMessageLog(database)
         val owed = runCatching { log.owedResends() }
             .onFailure { Timber.w(it, "signal retry: could not read who is owed a resend") }
@@ -1247,7 +1264,7 @@ class SignalStore(private val context: Context) {
     fun retryOwedTranscripts(): Int = runCatching {
         if (OwedTranscripts(database).due().isEmpty()) return@runCatching 0
         connection.connect()
-        callSender().sendOwedTranscripts()
+        SendTimings.during(SendTimings.Activity.OWED_TRANSCRIPTS) { callSender().sendOwedTranscripts() }
     }.onFailure { Timber.w(it, "signal transcript: could not try the owed copies; they stay owed") }
         .getOrDefault(0)
 
@@ -1784,7 +1801,9 @@ class SignalStore(private val context: Context) {
      * A write refused because somebody else wrote first (409) is read again and tried once
      * more, as upstream's `StorageSyncJob` does. A second refusal waits for the next read.
      */
-    fun readStorage(): ContactsReport { synchronized(storageLock) {
+    fun readStorage(): ContactsReport = SendTimings.during(SendTimings.Activity.STORAGE) { readStorageNow() }
+
+    private fun readStorageNow(): ContactsReport { synchronized(storageLock) {
         var retried = false
         while (true) {
             var outcome: SignalStorageWriter.Outcome? = null
@@ -2155,7 +2174,7 @@ class SignalStore(private val context: Context) {
         // whatever the network says, and checking it after connecting kept the person waiting
         // half a minute to be told so. [SignalSender.send] keeps the same check as the backstop.
         if (SignalSender.isBodyTooLong(body)) throw SendRefused(SendFailure.TooLong)
-        connection.connect()
+        timedConnect()
         return try {
             when (val result = SignalSender(
                 SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT, account, database, SignalDataStore(database, account), connection, contacts
@@ -2187,6 +2206,40 @@ class SignalStore(private val context: Context) {
             // finally -- after the network work had already succeeded. The message went out
             // and then the exception ate the code that files it, so a sent message reached
             // everybody else and never appeared in the sender's own thread.
+        }
+    }
+
+    /**
+     * [SignalConnection.connect] for a send, measured: whether the chat socket was already up,
+     * how long the call took, and -- without waiting for it -- when the socket says it is up.
+     * The call itself only asks for a connection; the first request waits for it, so a fresh
+     * connection's time shows up in whichever stage makes that request, and `socketUpAt` says
+     * when it was ready. See [SendTimings].
+     */
+    private fun timedConnect() {
+        val timing = SendTimings.current()
+        if (timing == null) {
+            connection.connect()
+            return
+        }
+        val wasUp = runCatching {
+            connection.authenticated.stateSnapshot ==
+                org.whispersystems.signalservice.api.websocket.WebSocketConnectionState.CONNECTED
+        }.getOrDefault(false)
+        if (wasUp) {
+            timing.count(SendTimings.Stage.CONNECT, SendTimings.Count.SOCKET_WAS_UP)
+            timing.socketUp()
+        }
+        connection.connect()
+        timing.lap(SendTimings.Stage.CONNECT)
+        if (!wasUp) {
+            runCatching {
+                connection.authenticated.state
+                    .filter { it == org.whispersystems.signalservice.api.websocket.WebSocketConnectionState.CONNECTED }
+                    .firstElement()
+                    .timeout(2, java.util.concurrent.TimeUnit.MINUTES)
+                    .subscribe({ timing.socketUp() }, { })
+            }
         }
     }
 

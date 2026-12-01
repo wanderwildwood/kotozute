@@ -24,6 +24,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.concurrent.thread
 import com.wanderwildwood.kotozute.signalstore.AppliedStorageState
+import com.wanderwildwood.kotozute.signalstore.SendTimings
 import com.wanderwildwood.kotozute.signalstore.ServiceOutage
 import com.wanderwildwood.kotozute.signalstore.SignalKeyTransparency
 import kotlinx.coroutines.launch
@@ -1289,11 +1290,16 @@ class SignalRepositoryImpl @Inject constructor(
                 }
         }
         if (toName.isEmpty()) return
+        // Measurement only, on a send's own thread; null on the receive path.
+        val timing = SendTimings.current()
+        timing?.count(SendTimings.Stage.NAME_GROUPS, SendTimings.Count.GROUPS, toName.size)
 
         // Fetched outside any transaction, then written in one.
         val names = toName.mapNotNull { (key, master) ->
+            timing?.count(SendTimings.Stage.NAME_GROUPS, SendTimings.Count.FETCHED)
             signalStore.groupFor(master)?.title?.takeIf { it.isNotBlank() }?.let { key to it }
         }
+        timing?.count(SendTimings.Stage.NAME_GROUPS, SendTimings.Count.NAMED, names.size)
         if (names.isEmpty()) return
         Realm.getDefaultInstance().use { realm ->
             realm.executeTransaction { r ->
@@ -1477,8 +1483,12 @@ class SignalRepositoryImpl @Inject constructor(
     }
 
     private fun renameThreadsFromContacts() {
+        // Measurement only, on a send's own thread; null on the receive path.
+        val timing = SendTimings.current()
         mergeNumberKeyedThreads()
+        timing?.lap(SendTimings.Stage.MERGE_THREADS)
         contactsChanged()
+        timing?.lap(SendTimings.Stage.NUMBERS_STATE)
         retitleNicknamed()
         val names = signalStore.contactNames()
         // Not returned on an empty map any more. The account's own names are one source of
@@ -1805,6 +1815,12 @@ class SignalRepositoryImpl @Inject constructor(
                 viewOnce = viewOnce
             )
         val styles = com.wanderwildwood.kotozute.signalstore.BodyStyles.decode(stylesJson)
+        SendTimings.current()?.let { t ->
+            t.kind(SendTimings.Kind.DIRECT)
+            t.recipients(1)
+            t.timestamp = timestamp
+            t.lap(SendTimings.Stage.PREPARE)
+        }
         return sendThroughOutbox(row, attachments, resending > 0) {
             signalStore.send(recipient, body, attachments, expiresIn, timerVersion, quote, timestamp, styles = styles, viewOnce = viewOnce)
         }
@@ -1839,14 +1855,17 @@ class SignalRepositoryImpl @Inject constructor(
                 com.wanderwildwood.kotozute.repository.SendFailure.Unexplained("already sending")
             )
         }
+        val timing = SendTimings.current()
         try {
             if (resending) {
                 setSendState(row.id, SignalMessage.SEND_SENDING)
+                timing?.lap(SendTimings.Stage.FILE)
             } else {
                 // Written before anything reaches the network. A phone that cannot write this
                 // down has not sent anything yet, and says so like any other failed send.
                 try {
                     outbox.save(row.id, attachments)
+                    timing?.lap(SendTimings.Stage.OUTBOX)
                     fileOutgoing(row)
                 } catch (t: Throwable) {
                     runCatching { outbox.clear(row.id) }
@@ -1858,8 +1877,10 @@ class SignalRepositoryImpl @Inject constructor(
                 // refuses a send when this account is not registered. Inside this try so the
                 // refusal is a failed send like any other: kept, marked, and said.
                 accountRefusal()?.let { throw com.wanderwildwood.kotozute.repository.SendRefused(it) }
+                timing?.lap(SendTimings.Stage.CHECK)
                 send()
             } catch (t: Throwable) {
+                timing?.lap(SendTimings.Stage.FAILED)
                 // Kept, marked not sent, in the thread and the outbox, with the reason -- never
                 // dropped. A message refused for a changed safety number goes the same way:
                 // the notice there offers to accept the new key and send it, and it is never
@@ -1888,12 +1909,15 @@ class SignalRepositoryImpl @Inject constructor(
             // press send again -- which sends it twice. See [SentButNotFiled]. The row stays
             // marked sending, so the worst case is a resend at next start with the same
             // timestamp, which every recipient drops as a copy.
+            timing?.lap(SendTimings.Stage.AFTER)
             try {
                 setSendState(row.id, SignalMessage.SEND_SENT)
             } catch (t: Throwable) {
                 throw com.wanderwildwood.kotozute.repository.SentButNotFiled(t)
             }
+            timing?.lap(SendTimings.Stage.STATUS)
             runCatching { outbox.clear(row.id) }
+            timing?.lap(SendTimings.Stage.SETTLE)
             return sentAt
         } finally {
             inFlight.remove(row.id)
@@ -1909,11 +1933,16 @@ class SignalRepositoryImpl @Inject constructor(
                     ?.sendState = SignalMessage.SEND_SENDING
             }
         }
+        val timing = SendTimings.current()
+        timing?.lap(SendTimings.Stage.FILE)
         // Sending into a conversation in Deleted brought it back; its text half too.
         flushRestoredByArrival()
+        timing?.lap(SendTimings.Stage.RESTORED)
         // What [ingest] does after filing, for a first message to somebody new.
         renameThreadsFromContacts()
+        timing?.lap(SendTimings.Stage.RENAME)
         runCatching { nameGroupThreads() }.onFailure { Timber.w(it, "signal groups: naming failed; the next pass renames") }
+        timing?.lap(SendTimings.Stage.NAME_GROUPS)
     }
 
     /**
@@ -2322,7 +2351,13 @@ class SignalRepositoryImpl @Inject constructor(
         // "@Name" goes as a real mention, worked out against the group's members once the send
         // has fetched them; this phone's own copy keeps the name, which is how a received
         // mention is shown too.
+        SendTimings.current()?.let { t ->
+            t.kind(SendTimings.Kind.GROUP)
+            t.timestamp = timestamp
+            t.lap(SendTimings.Stage.PREPARE)
+        }
         val names = runCatching { senderNamesFor(threadKey) }.getOrDefault(emptyMap())
+        SendTimings.current()?.lap(SendTimings.Stage.MENTION_NAMES)
         return sendThroughOutbox(row, attachments, resending > 0) {
             signalStore.sendToGroup(
                 masterKey, body, expiresIn, timerVersion, quote, timestamp, names,
@@ -2508,7 +2543,11 @@ class SignalRepositoryImpl @Inject constructor(
         return changed
     }
 
-    override fun ingest(messages: List<BridgeMessage>): Int {
+    // Marked so a slow send can say filing was running beside it. See [SendTimings].
+    override fun ingest(messages: List<BridgeMessage>): Int =
+        SendTimings.during(SendTimings.Activity.INGEST) { ingestNow(messages) }
+
+    private fun ingestNow(messages: List<BridgeMessage>): Int {
         if (messages.isEmpty()) return 0
         val fresh = mutableListOf<BridgeMessage>()
         Realm.getDefaultInstance().use { realm ->
@@ -3375,13 +3414,52 @@ class SignalRepositoryImpl @Inject constructor(
         }
     }
 
-    override fun send(threadKey: String, body: String, attachments: List<String>, quoteTs: Long, stylesJson: String, viewOnce: Boolean): Long =
+    override fun send(threadKey: String, body: String, attachments: List<String>, quoteTs: Long, stylesJson: String, viewOnce: Boolean): Long {
+        // Measurement only: one line per send under the tag MsgSendTiming. See [SendTimings].
+        val timing = SendTimings.begin()
+        var outcome = SendTimings.Outcome.THREW
         try {
-            sendDirect(threadKey, body, attachments, quoteFor(threadKey, quoteTs), stylesJson = stylesJson, viewOnce = viewOnce)
+            val quote = quoteFor(threadKey, quoteTs)
+            timing.lap(SendTimings.Stage.QUOTE)
+            return sendDirect(threadKey, body, attachments, quote, stylesJson = stylesJson, viewOnce = viewOnce)
+                .also { outcome = SendTimings.Outcome.SENT }
         } catch (t: Throwable) {
+            outcome = timingOutcome(t)
             if (ServiceOutage.worthChecking(t)) checkServiceOutage()
             throw t
+        } finally {
+            timing.finish(outcome)
         }
+    }
+
+    /** What became of a send, as one word for [com.wanderwildwood.kotozute.signalstore.SendTimings]. */
+    private fun timingOutcome(t: Throwable): SendTimings.Outcome {
+        val failure = when (t) {
+            is com.wanderwildwood.kotozute.repository.NotSent -> t.failure
+            is com.wanderwildwood.kotozute.repository.SendRefused -> t.failure
+            else -> null
+        }
+        return when {
+            t is com.wanderwildwood.kotozute.repository.SentButNotFiled ->
+                SendTimings.Outcome.SENT_NOT_FILED
+            com.wanderwildwood.kotozute.repository.IdentityNotice.isIdentityProblem(t) ->
+                SendTimings.Outcome.IDENTITY
+            failure is com.wanderwildwood.kotozute.repository.SendFailure.RateLimited ||
+                failure is com.wanderwildwood.kotozute.repository.SendFailure.TooFast ->
+                SendTimings.Outcome.RATE_LIMITED
+            failure is com.wanderwildwood.kotozute.repository.SendFailure.ProofRequired ||
+                failure is com.wanderwildwood.kotozute.repository.SendFailure.ProofNeeded ->
+                SendTimings.Outcome.PROOF
+            failure is com.wanderwildwood.kotozute.repository.SendFailure.Unreachable ||
+                failure is com.wanderwildwood.kotozute.repository.SendFailure.ServerSilent ->
+                SendTimings.Outcome.NETWORK
+            t is com.wanderwildwood.kotozute.repository.NotSent ->
+                SendTimings.Outcome.NOT_SENT
+            t is com.wanderwildwood.kotozute.repository.SendRefused ->
+                SendTimings.Outcome.REFUSED
+            else -> SendTimings.Outcome.THREW
+        }
+    }
 
     /**
      * The message being replied to, read off this thread.

@@ -147,7 +147,8 @@ class ProtocolDatabase(
  * into a store from inside an operation that already holds it -- see [ProtocolDatabase.lock].
  */
 internal inline fun <T> withStoreLock(db: ProtocolDatabase, body: () -> T): T {
-    db.lock.lock()
+    // As `db.lock.lock()`; a wait is told to this thread's send, if it is one. See [SendTimings].
+    SendTimings.lockStore(db.lock)
     try {
         return body()
     } finally {

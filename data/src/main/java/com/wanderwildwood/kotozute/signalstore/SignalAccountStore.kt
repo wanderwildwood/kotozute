@@ -375,7 +375,8 @@ internal class SignalAccountStore(private val db: ProtocolDatabase) {
     }
 
     private inline fun <T> withLock(body: () -> T): T {
-        db.lock.lock()
+        // As `db.lock.lock()`; a wait is told to this thread's send, if it is one.
+        SendTimings.lockStore(db.lock)
         try {
             return body()
         } finally {

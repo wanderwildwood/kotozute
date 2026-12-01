@@ -105,6 +105,8 @@ class ScheduledMessageRepositoryImpl @Inject constructor() : ScheduledMessageRep
 
     override fun getAllScheduledMessageIdsSnapshot(): List<Long> {
         Realm.getDefaultInstance().use { realm ->
+            realm.refresh()
+
             return realm
                 .where(ScheduledMessage::class.java)
                 .sort("date")

@@ -56,10 +56,15 @@ class BlockingRepositoryImpl @Inject constructor(
     }
 
     override fun getBlockedNumber(id: Long): BlockedNumber? {
-        return Realm.getDefaultInstance()
-                .where(BlockedNumber::class.java)
-                .equalTo("id", id)
-                .findFirst()
+        // Called from a background thread: refresh so a number blocked moments ago is found,
+        // and close the instance (an unmanaged copy outlives it).
+        return Realm.getDefaultInstance().use { realm ->
+            realm.refresh()
+            realm.where(BlockedNumber::class.java)
+                    .equalTo("id", id)
+                    .findFirst()
+                    ?.let(realm::copyFromRealm)
+        }
     }
 
     override fun isBlocked(address: String): Boolean {

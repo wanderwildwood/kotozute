@@ -131,6 +131,9 @@ class BackupRepositoryImpl @Inject constructor(
 
         // Map all the messages into our object we'll use for the Json mapping
         val backupMessages = Realm.getDefaultInstance().use { realm ->
+            // A background thread's instance can lag behind: refresh so the newest messages
+            // are in the backup.
+            realm.refresh()
             // Get the messages from realm
             // SMS only. A picture message (MMS) has its text and pictures in parts this format
             // cannot carry, and an older backup that took them anyway brought each one back as an

@@ -1,25 +1,34 @@
-<!-- React, on the selection bar: a plain smiling face in outline, drawn with the same
-     two-unit line as the copy icon beside it. Tinted like every bar icon. -->
+<!-- React, on the selection bar: a face in outline with a plus at its corner, the usual sign
+     for adding a reaction. The plus says it opens a choice; a bare face read as "send this
+     face". Drawn with the same two-unit line as the copy icon beside it, and tinted like
+     every bar icon. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24.0"
     android:viewportHeight="24.0">
-    <!-- The face. -->
-    <path
-        android:strokeColor="#FF000000"
-        android:strokeWidth="2"
-        android:pathData="M12,3a9,9 0,1 1,0 18a9,9 0,1 1,0 -18z" />
-    <!-- The eyes: two dots, made as round-capped strokes rather than fills. -->
+    <!-- The face, open at the corner where the plus sits. -->
     <path
         android:strokeColor="#FF000000"
         android:strokeWidth="2"
         android:strokeLineCap="round"
-        android:pathData="M9,9.5L9,10M15,9.5L15,10" />
+        android:pathData="M19.5,12.5a8.5,8.5 0,1 1,-7 -8.37" />
+    <!-- The eyes: two dots, made as round-capped strokes. -->
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M8.5,9.5L8.5,10M13.5,9.5L13.5,10" />
     <!-- The smile. -->
     <path
         android:strokeColor="#FF000000"
         android:strokeWidth="2"
         android:strokeLineCap="round"
-        android:pathData="M8.5,14.5Q12,17.5 15.5,14.5" />
+        android:pathData="M7.5,13.5Q11,16.5 14.5,13.5" />
+    <!-- The plus. -->
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M19,3L19,9M16,6L22,6" />
 </vector>

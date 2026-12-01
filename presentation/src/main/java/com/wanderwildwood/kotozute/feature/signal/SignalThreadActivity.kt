@@ -494,6 +494,26 @@ class SignalThreadActivity : QkThemedActivity() {
                 }
             }
         }
+        // Ask for the name now, as Signal does on opening a conversation: somebody shown as
+        // "Unknown" should not stay so for hours while their profile waits its turn. In a
+        // group, the senders nobody has a name for. When a name arrives the threads are
+        // renamed by the repository, and this screen reads its title and senders again.
+        thread(isDaemon = true) {
+            if (signalRepo.refreshNamesOnOpen(threadKey) <= 0) return@thread
+            val names = if (isGroup) {
+                runCatching { signalRepo.senderNamesFor(threadKey) }.getOrDefault(emptyMap())
+            } else {
+                emptyMap()
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (isGroup && names.isNotEmpty()) {
+                    senderNames = names
+                    binding.recyclerView.adapter?.notifyDataSetChanged()
+                }
+                loadThreadState(needTitle = true)
+            }
+        }
         // The badge is the way across, as it has always been. The conversation is merged on
         // this screen, but the separate threads are still worth reaching -- being able to
         // see one rail on its own is the point of keeping them apart underneath.
@@ -1284,7 +1304,9 @@ class SignalThreadActivity : QkThemedActivity() {
             original.outgoing -> getString(R.string.signal_quote_you)
             else -> senderNames[original.senderUuid]
                 ?: threadTitle().takeIf { it.isNotBlank() }
-                ?: original.senderNumber.ifBlank { original.senderUuid.take(8) }
+                ?: com.wanderwildwood.kotozute.signal.SignalName.of(
+                    name = "", number = original.senderNumber, serviceId = original.senderUuid
+                )
         }
         val snippet = original.body.replace("\n", " ").trim().ifEmpty {
             getString(R.string.signal_quote_no_text)
@@ -2715,7 +2737,7 @@ class SignalThreadActivity : QkThemedActivity() {
                     val name = when {
                         who == "me" -> getString(R.string.signal_you)
                         // One to one: whoever is not this account is the person the thread is with.
-                        !isGroup -> title.ifBlank { who }
+                        !isGroup -> title.ifBlank { com.wanderwildwood.kotozute.signal.SignalName.unknown }
                         // A uuid means nothing to a reader; a number at least can be recognised.
                         else -> members[who] ?: if ('-' in who) getString(R.string.signal_reaction_someone) else who
                     }
@@ -3062,7 +3084,9 @@ class SignalThreadActivity : QkThemedActivity() {
                 !isGroup -> ""
                 m.outgoing -> getString(R.string.signal_you)
                 else -> senderNames[m.senderUuid]
-                    ?: m.senderNumber.ifBlank { m.senderUuid.take(8) }
+                    ?: com.wanderwildwood.kotozute.signal.SignalName.of(
+                        name = "", number = m.senderNumber, serviceId = m.senderUuid
+                    )
             }
             b.sender.text = label
             b.sender.setVisible(label.isNotEmpty())

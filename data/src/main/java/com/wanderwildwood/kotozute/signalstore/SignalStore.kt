@@ -2650,6 +2650,24 @@ class SignalStore(private val context: Context) {
         return failure
     }
 
+    /**
+     * Fetches these people's profiles now, for a conversation that was just opened; see
+     * [SignalProfiles.refreshNamesFor]. A changed name is noted through [events] exactly as
+     * after a received batch, and for the same people: never somebody blocked.
+     *
+     * @return how many names were learned. Blocking; throws offline.
+     */
+    fun refreshNamesFor(serviceIds: Collection<String>, events: SignalEvents): Int {
+        if (serviceIds.isEmpty()) return 0
+        connection.connect()
+        val profiles = SignalProfiles(connection, contacts, account) { aci, from, to ->
+            if (!runCatching { blocks.isBlocked(aci, contacts.numberFor(aci)) }.getOrDefault(false)) {
+                events.profileNameChanged(aci, from, to)
+            }
+        }
+        return profiles.refreshNamesFor(serviceIds)
+    }
+
     /** A person's About as their profile last said it. */
     fun aboutFor(aci: String): String? = runCatching { contacts.aboutFor(aci) }.getOrNull()
 

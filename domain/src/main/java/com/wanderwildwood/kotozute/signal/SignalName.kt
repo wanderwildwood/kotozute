@@ -3,38 +3,58 @@ package com.wanderwildwood.kotozute.signal
 /**
  * What to call somebody on the Signal rail when the account has not said.
  *
- * One place, because the app meets the same person in three lists -- the inbox, a new
- * message, a notification -- and a different fallback in each makes one person read as
- * several. The order is deliberate: a name, then their number, then enough of the service id
- * to tell two strangers apart.
+ * One place, because the app meets the same person in many lists -- the inbox, a new
+ * message, a notification, a group's sender lines, a quote, a mention, Desktop Sync -- and a
+ * different fallback in each makes one person read as several. The order is Signal's
+ * (`Recipient.getDisplayName` upstream): a name, then their number, then their username, and
+ * then the word "Unknown".
+ *
+ * Never a piece of the service id. This used to end in its first eight characters, which
+ * read as a name and was not one: a thread reached through a phone-number identity showed
+ * "PNI:" and four characters of hexadecimal at the top of the screen. Signal says "Unknown"
+ * there, and so does this app; the id stays what it is, a key, and nothing in a list, a
+ * notification or a mention is matched on the label.
  */
 object SignalName {
 
     /**
-     * How much of a service id to show when there is nothing else.
+     * The word for "nobody has said who this is", in the phone's language.
      *
-     * Enough to distinguish two people, short enough not to read as a line of noise. The
-     * whole thing is 36 characters and fills an inbox row edge to edge, which says nothing
-     * to anybody and hides the message underneath it.
+     * Set from strings.xml when the app starts (this module has no resources of its own); the
+     * English default is what the JVM tests and anything running before that see.
      */
-    const val SHORT_SERVICE_ID = 8
+    @Volatile
+    var unknown: String = "Unknown"
+        private set
+
+    fun setUnknown(label: String) {
+        if (label.isNotBlank()) unknown = label
+    }
 
     fun of(name: String, number: String, serviceId: String): String =
         of(name, number, username = "", serviceId = serviceId)
 
     /**
-     * The same order Signal falls through, including the step this app did not have.
+     * The same order Signal falls through.
      *
      * A username sits **below** the phone number, which is Signal's order and not an obvious
      * one: someone who has shared their number has already told you who they are, while a
-     * username is what is left when they have not. Above a service id, though -- a username is
-     * something a person chose and can be recognised by, and eight characters of hexadecimal
-     * is neither.
+     * username is what is left when they have not.
+     *
+     * [serviceId] is consulted only for one thing: a counterpart this app keys by a phone
+     * number ("+" and digits) has that number as its id, and it is shown as the number it is.
      */
     fun of(name: String, number: String, username: String, serviceId: String): String = when {
         name.isNotBlank() -> name
         number.isNotBlank() -> number
         username.isNotBlank() -> username
-        else -> serviceId.take(SHORT_SERVICE_ID)
+        isPhoneNumber(serviceId) -> serviceId
+        else -> unknown
     }
+
+    /** Whether [label] is the stand-in rather than anything somebody is called. */
+    fun isUnknown(label: String): Boolean = label == unknown
+
+    private fun isPhoneNumber(id: String): Boolean =
+        id.length > 1 && id[0] == '+' && id.drop(1).all { it.isDigit() }
 }

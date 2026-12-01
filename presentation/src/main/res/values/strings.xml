@@ -1035,6 +1035,8 @@
     -->
     <string name="signal_sent_but_not_filed">It was sent, but this phone could not add it to the conversation. Do not send it again.</string>
     <string name="signal_you">You</string>
+    <!-- Somebody on Signal with no name, number or username known: Signal's own word for it. -->
+    <string name="signal_unknown_person">Unknown</string>
     <string name="signal_switch_to_sms">Switch to SMS</string>
     <string name="signal_archive">Archive conversation</string>
     <string name="signal_unarchive">Move back to inbox</string>

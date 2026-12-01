@@ -2,6 +2,8 @@ package com.wanderwildwood.kotozute.repository
 
 import com.wanderwildwood.kotozute.signal.SignalName
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -9,7 +11,7 @@ import org.junit.Test
  *
  * The inbox used to print the whole thirty-six-character service id while a new message
  * showed the first eight of the same person, so one person read as two different strangers
- * depending on where you met them.
+ * depending on where you met them. Now neither: with nothing known, "Unknown", as Signal.
  */
 class SignalNameTest {
 
@@ -26,8 +28,32 @@ class SignalNameTest {
     }
 
     @Test
-    fun `with neither, enough of the service id to tell people apart`() {
-        assertEquals("11111111", SignalName.of("", "", serviceId))
+    fun `with nothing known, Unknown as Signal says it`() {
+        assertEquals("Unknown", SignalName.of("", "", serviceId))
+        assertEquals("Unknown", SignalName.of("", "", "", serviceId))
+    }
+
+    @Test
+    fun `a phone-number identity is never shown as its id`() {
+        // The case this changed for: a thread reached through a PNI read "PNI:" and four
+        // characters of hexadecimal at the top of the screen.
+        assertEquals("Unknown", SignalName.of("", "", "PNI:$serviceId"))
+    }
+
+    @Test
+    fun `a counterpart keyed by its number shows the number`() {
+        assertEquals("+15550100123", SignalName.of("", "", "+15550100123"))
+    }
+
+    @Test
+    fun `a blank service id is still Unknown`() {
+        assertEquals("Unknown", SignalName.of("", "", ""))
+    }
+
+    @Test
+    fun `isUnknown recognises only the stand-in`() {
+        assertTrue(SignalName.isUnknown(SignalName.of("", "", serviceId)))
+        assertFalse(SignalName.isUnknown("Ada Whitlock"))
     }
 
     @Test
@@ -50,7 +76,8 @@ class SignalNameTest {
     }
 
     @Test
-    fun `never the whole service id`() {
-        assertEquals(SignalName.SHORT_SERVICE_ID, SignalName.of("", "", serviceId).length)
+    fun `never any of the service id`() {
+        val shown = SignalName.of("", "", serviceId)
+        assertFalse(shown.contains(serviceId.take(4)))
     }
 }

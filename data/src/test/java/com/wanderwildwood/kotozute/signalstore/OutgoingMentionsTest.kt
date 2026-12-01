@@ -17,6 +17,16 @@ class OutgoingMentionsTest {
     private val names = mapOf(ada to "Ada", adaW to "Ada Whitlock", tom to "Tomas Reyes")
 
     @Test
+    fun `Unknown is a mention only while it means one person`() {
+        val one = OutgoingMentions.encode("@Unknown hi", mapOf(ada to "Unknown"))
+        assertEquals(listOf(OutgoingMentions.Mention(ada, 0, 1)), one.mentions)
+        // Two strangers both read "Unknown": which one was meant cannot be told, so neither.
+        val two = OutgoingMentions.encode("@Unknown hi", mapOf(ada to "Unknown", tom to "Unknown"))
+        assertTrue(two.mentions.isEmpty())
+        assertEquals("@Unknown hi", two.body)
+    }
+
+    @Test
     fun `a named member becomes a mention`() {
         val e = OutgoingMentions.encode("hi @Tomas Reyes, gate code?", names)
         assertEquals("hi ￼, gate code?", e.body)

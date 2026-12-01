@@ -35,6 +35,18 @@ class ProfileFetchThrottleTest {
     }
 
     @Test
+    fun `an opened conversation waits only upstream's five minutes`() {
+        val now = TimeUnit.DAYS.toMillis(400)
+        assertTrue(SignalProfiles.openFetchDue(lastFetch = 0L, now = now))
+        assertFalse(SignalProfiles.openFetchDue(now - TimeUnit.MINUTES.toMillis(1), now))
+        assertTrue(SignalProfiles.openFetchDue(now - TimeUnit.MINUTES.toMillis(5), now))
+        // Well inside the six hours a nameless person waits in the batch pass: not waited for.
+        assertTrue(SignalProfiles.openFetchDue(now - TimeUnit.HOURS.toMillis(1), now))
+        // A clock that went backwards does not hold somebody back.
+        assertTrue(SignalProfiles.openFetchDue(now + TimeUnit.HOURS.toMillis(1), now))
+    }
+
+    @Test
     fun `nameless people wait upstream's six hours`() {
         assertEquals(TimeUnit.HOURS.toMillis(6), SignalProfiles.NAMELESS_RETRY_MS)
     }

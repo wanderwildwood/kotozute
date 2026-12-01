@@ -148,6 +148,8 @@ class QKApplication : Application(), HasActivityInjector, HasBroadcastReceiverIn
 
         // set translated "no messages" string for speakThreads interactor
         SpeakThreads.setNoMessagesString(getString(R.string.speak_no_messages))
+        // What a Signal person with no name, number or username is called, everywhere.
+        com.wanderwildwood.kotozute.signal.SignalName.setUnknown(getString(R.string.signal_unknown_person))
 
         // ⚠ Before `appComponent.inject`, and that is the point. Dagger builds the Signal
         // repository while injecting, which opens the encrypted protocol store, which runs any

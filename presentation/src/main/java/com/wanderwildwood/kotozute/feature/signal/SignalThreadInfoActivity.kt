@@ -447,9 +447,16 @@ class SignalThreadInfoActivity : QkThemedActivity() {
         runOnUiThread {
             if (isFinishing) return@runOnUiThread
             isArchived = thread.archived
-            binding.name.text = thread.title
+            binding.name.text = if (thread.kind == "group") thread.title
+                else com.wanderwildwood.kotozute.signal.SignalName.of(
+                    name = thread.title, number = thread.counterpartNumber,
+                    serviceId = thread.threadKey.substringAfter(":")
+                )
             binding.number.text = thread.counterpartNumber
-            binding.number.setVisible(thread.counterpartNumber.isNotBlank())
+            // Not twice: with no name the number is already the line above.
+            binding.number.setVisible(
+                thread.counterpartNumber.isNotBlank() && thread.counterpartNumber != binding.name.text.toString()
+            )
             binding.about.text = about.orEmpty()
             binding.about.setVisible(!about.isNullOrBlank())
 
@@ -840,7 +847,12 @@ class SignalThreadInfoActivity : QkThemedActivity() {
             val inGroup = (g.members + g.pending).map { it.aci }.toSet()
             val people = runCatching { signalRepo.getThreadsSnapshot(archived = false) }.getOrDefault(emptyList())
                 .filter { it.kind == "direct" && it.counterpartUuid.isNotBlank() && it.counterpartUuid !in inGroup && !it.counterpartUuid.startsWith("+") }
-                .map { it.counterpartUuid to it.title.ifBlank { it.counterpartUuid.take(8) } }
+                // The id is the key; the label is only what the list shows.
+                .map {
+                    it.counterpartUuid to com.wanderwildwood.kotozute.signal.SignalName.of(
+                        name = it.title, number = it.counterpartNumber, serviceId = it.counterpartUuid
+                    )
+                }
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 if (people.isEmpty()) {

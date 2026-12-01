@@ -631,6 +631,10 @@ internal class SignalContactStore(
         )
     }
 
+    /** When this person's profile was last asked for, or 0 for never. See [markProfileFetched]. */
+    fun lastProfileFetchFor(serviceId: String): Long =
+        byServiceId(serviceId, "last_profile_fetch") { it.getLong(0) } ?: 0L
+
     /**
      * What key transparency last verified about this person, or null before any check.
      *
@@ -813,7 +817,7 @@ internal class SignalContactStore(
      * How the address book stands, in the terms that decide what a person actually sees.
      *
      * [nameless] is the number that matters and the one this used not to report: a contact
-     * with no name and no number shows as eight characters of a service id, which is the
+     * with no name and no number shows as "Unknown" (it once showed part of its id), which is the
      * complaint this whole rail started from. "201 contacts, 125 named" reads like a healthy
      * directory with a few gaps; it does not say that 76 rows can only be shown as noise.
      */
@@ -822,7 +826,7 @@ internal class SignalContactStore(
         val withProfileKey: Int,
         val named: Int,
         val withNumber: Int,
-        /** Neither a name, a number, nor a username: nothing to show but a fragment of an id. */
+        /** Neither a name, a number, nor a username: nothing to show but "Unknown". */
         val nameless: Int,
         val withUsername: Int
     )

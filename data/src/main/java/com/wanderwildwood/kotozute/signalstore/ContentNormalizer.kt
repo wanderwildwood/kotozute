@@ -738,10 +738,10 @@ internal object ContentNormalizer {
                 ?: return@mapNotNull null
             val start = range.start ?: return@mapNotNull null
             val length = range.length ?: return@mapNotNull null
-            // A name if anybody has one, the service id shortened if nobody does. Never the
-            // placeholder, and never the whole id: this goes inline in a sentence.
+            // A name if anybody has one, "Unknown" if nobody does, as Signal writes it. Never
+            // the placeholder, and never any of the id: this goes inline in a sentence.
             val name = nameFor(aci)?.takeIf { it.isNotBlank() }
-                ?: aci.take(com.wanderwildwood.kotozute.signal.SignalName.SHORT_SERVICE_ID)
+                ?: com.wanderwildwood.kotozute.signal.SignalName.unknown
             BodyStyles.Mention(start, length, "@$name")
         }
         // The same ranges carry text styles, with `style` set instead of a mention. See

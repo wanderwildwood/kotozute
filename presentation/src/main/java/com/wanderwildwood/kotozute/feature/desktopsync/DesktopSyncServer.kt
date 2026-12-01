@@ -1137,7 +1137,14 @@ class DesktopSyncServer(
         // by still keys off the id above, so the pair is archived, blocked and muted as one
         // person however this happens to point.
         if (textIsNewer && joined != null) put("openId", joined.id)
-        put("title", t.title.ifBlank { t.counterpartNumber.ifBlank { t.threadKey.substringAfter(":") } })
+        // The phone's inbox's own fallback (SignalName): never a service id. The page searches
+        // this text and shows it, and keys nothing on it -- rows are picked by "id".
+        put(
+            "title",
+            com.wanderwildwood.kotozute.signal.SignalName.of(
+                name = t.title, number = t.counterpartNumber, serviceId = t.threadKey.substringAfter(":")
+            )
+        )
         put("snippet", when {
             textIsNewer -> joined!!.snippet.orEmpty()
             t.snippetOutgoing && t.snippet.isNotBlank() -> "You: " + t.snippet
@@ -1263,7 +1270,9 @@ class DesktopSyncServer(
                     put("from", if (original.outgoing) "You" else {
                         senders[original.senderUuid]
                             ?: signalThreadTitle(original.threadKey)
-                            ?: original.senderNumber.ifBlank { original.senderUuid.take(8) }
+                            ?: com.wanderwildwood.kotozute.signal.SignalName.of(
+                                name = "", number = original.senderNumber, serviceId = original.senderUuid
+                            )
                     })
                     // A quoted spoiler stays hidden: the quote line has no way to reveal it.
                     put(
@@ -1283,7 +1292,9 @@ class DesktopSyncServer(
         }
         if (senders.isNotEmpty() && !m.outgoing) {
             val name = senders[m.senderUuid]
-                ?: m.senderNumber.ifBlank { m.senderUuid.take(8) }
+                ?: com.wanderwildwood.kotozute.signal.SignalName.of(
+                    name = "", number = m.senderNumber, serviceId = m.senderUuid
+                )
             if (name.isNotBlank()) put("from", name)
         }
     }
@@ -2110,7 +2121,9 @@ class DesktopSyncServer(
                 when {
                     who == "me" -> "You"
                     // One to one: whoever is not this account is the person the thread is with.
-                    thread.kind != "group" -> thread.title.ifBlank { who }
+                    thread.kind != "group" -> com.wanderwildwood.kotozute.signal.SignalName.of(
+                        name = thread.title, number = thread.counterpartNumber, serviceId = who
+                    )
                     // A uuid means nothing to a reader; a number at least can be recognised.
                     else -> members[who] ?: if ('-' in who) "Someone" else who
                 }

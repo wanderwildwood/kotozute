@@ -27,9 +27,6 @@ internal object SignalDirectory {
         val username: String = ""
     )
 
-    /** Shared with the inbox and the notifications; see [com.wanderwildwood.kotozute.signal.SignalName]. */
-    const val SHORT_SERVICE_ID = com.wanderwildwood.kotozute.signal.SignalName.SHORT_SERVICE_ID
-
     /**
      * Whether to offer, once, to read the account's contact list.
      *
@@ -103,9 +100,10 @@ internal object SignalDirectory {
             if (!called.isNullOrBlank()) named += "direct:$uuid"
             SignalRepository.Person(
                 threadKey = "direct:$uuid",
-                // Never blank. A name, then the number, then the service id shortened -- the
-                // same order the inbox falls back through, so one person does not read as two
-                // different people depending on which list they are met in.
+                // Never blank. A name, then the number, then "Unknown" -- the same order the
+                // inbox falls back through (SignalName), so one person does not read as two
+                // different people depending on which list they are met in. The row is keyed
+                // by threadKey, never by this label.
                 // A counterpart that is itself a number is one to look up too: those rows
                 // have nothing else to go on, and a number is exactly what an address book
                 // answers.
@@ -119,9 +117,9 @@ internal object SignalDirectory {
             )
         }
             // Ordered by whether anybody actually has a name for them, which the display name
-            // cannot be asked: what stands in for a missing name is a phone number or a
-            // shortened service id, and neither is distinguishable from a name by looking at
-            // it -- a number beginning "+" is not even a digit to sort on.
+            // cannot be asked: what stands in for a missing name is a phone number or the
+            // word "Unknown", and neither is distinguishable from a name by looking at it --
+            // a number beginning "+" is not even a digit to sort on.
             .sortedWith(
                 // People with names first, then everyone else, each alphabetical.
                 //
@@ -131,6 +129,9 @@ internal object SignalDirectory {
                 // still here and still in order, underneath the people who can be told apart.
                 compareBy<SignalRepository.Person> { it.threadKey !in named }
                     .thenBy { it.name.lowercase() }
+                    // Several people may all read "Unknown"; their own key keeps them in the
+                    // same order from one opening of the list to the next.
+                    .thenBy { it.threadKey }
             )
     }
 }

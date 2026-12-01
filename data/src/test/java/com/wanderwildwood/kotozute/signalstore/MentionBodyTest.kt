@@ -71,10 +71,10 @@ class MentionBodyTest {
 
     @Test
     fun `a mention of somebody unnamed is still not a stray character`() {
-        // Eight characters of their id, the same fallback every list uses. Unhelpful, but it
-        // reads as a person rather than as a corrupted message.
+        // "Unknown", the same fallback every list uses and Signal's own word. Unhelpful, but
+        // it reads as a person rather than as a corrupted message -- and never as their id.
         assertEquals(
-            "@11111111 did you see this",
+            "@Unknown did you see this",
             bodyOf("￼ did you see this", listOf(mention(0, alice)))
         )
     }

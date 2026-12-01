@@ -30,8 +30,13 @@ object OutgoingMentions {
      * one is widened in [BodyStyles.apply].
      */
     fun encode(body: String, names: Map<String, String>, styles: List<BodyStyles.Range> = emptyList()): Encoded {
+        // "Unknown" is what everybody without a name is shown as (SignalName), so when it is
+        // more than one member's label it cannot say which of them is meant: that "@Unknown"
+        // stays text rather than going to whichever stranger happened to come first.
+        val strangers = names.values.count { com.wanderwildwood.kotozute.signal.SignalName.isUnknown(it) }
         val candidates = names.entries
             .filter { it.value.isNotBlank() }
+            .filter { strangers < 2 || !com.wanderwildwood.kotozute.signal.SignalName.isUnknown(it.value) }
             .sortedByDescending { it.value.length }
         if (candidates.isEmpty() || !body.contains('@')) return Encoded(body, emptyList(), styles)
 

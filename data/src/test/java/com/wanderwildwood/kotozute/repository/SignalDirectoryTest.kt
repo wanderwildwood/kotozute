@@ -61,7 +61,7 @@ class SignalDirectoryTest {
     }
 
     @Test
-    fun `with no name anywhere the number stands in, and then the service id`() {
+    fun `with no name anywhere the number stands in, and then Unknown`() {
         val people = SignalDirectory.merge(
             threads = listOf(row(alice, number = "+15550001"), row(bruno)),
             contacts = listOf(),
@@ -70,10 +70,7 @@ class SignalDirectoryTest {
 
         val byKey = people.associateBy { person -> person.threadKey }
         assertEquals("+15550001", byKey.getValue("direct:$alice").name)
-        assertEquals(
-            bruno.take(SignalDirectory.SHORT_SERVICE_ID),
-            byKey.getValue("direct:$bruno").name
-        )
+        assertEquals("Unknown", byKey.getValue("direct:$bruno").name)
         // Nothing is ever nameless: a row in a list has to say something.
         assertTrue(people.none { person -> person.name.isBlank() })
     }

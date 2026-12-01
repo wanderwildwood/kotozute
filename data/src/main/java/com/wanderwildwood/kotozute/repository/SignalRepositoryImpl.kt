@@ -5247,6 +5247,31 @@ class SignalRepositoryImpl @Inject constructor(
         }
     }
 
+    override fun refreshNamesOnOpen(threadKey: String): Int = runCatching {
+        val ids: List<String> = when {
+            threadKey.startsWith("direct:") -> listOf(threadKey.substringAfter(":"))
+                // A thread keyed by a phone number has no service id to ask about, and
+                // Note to Self is this account's own profile.
+                .filterNot { it.startsWith("+") || it == signalStore.selfAciOrNull() }
+            threadKey.startsWith("group:") -> Realm.getDefaultInstance().use { realm ->
+                realm.where(SignalMessage::class.java)
+                    .equalTo("threadKey", threadKey)
+                    .equalTo("outgoing", false)
+                    .findAll()
+                    .mapTo(mutableSetOf()) { it.senderUuid }
+            }
+                .filter { it.isNotBlank() }
+                // Only those shown as "Unknown" or a number for want of a name.
+                .filter { signalStore.contactName(it).isNullOrBlank() }
+            else -> emptyList()
+        }
+        if (ids.isEmpty()) return@runCatching 0
+        val learned = signalStore.refreshNamesFor(ids, signalEvents)
+        if (learned > 0) renameThreadsFromContacts()
+        learned
+    }.onFailure { Timber.w(it, "signal profile: could not ask for names on opening a thread") }
+        .getOrDefault(0)
+
     override fun senderNamesFor(threadKey: String): Map<String, String> {
         val out = mutableMapOf<String, String>()
         Realm.getDefaultInstance().use { realm ->
@@ -5295,7 +5320,9 @@ class SignalRepositoryImpl @Inject constructor(
                 out[uuid] = fromContacts
                     ?: fromThread
                     ?: fromSignal
-                    ?: number.ifBlank { uuid.take(SignalDirectory.SHORT_SERVICE_ID) }
+                    ?: com.wanderwildwood.kotozute.signal.SignalName.of(
+                        name = "", number = number, serviceId = uuid
+                    )
             }
         }
         return out

@@ -372,7 +372,7 @@ class SignalConversationsActivity : QkThemedActivity() {
             t.title.isNotBlank() -> t.title
             t.counterpartNumber.isNotBlank() -> t.counterpartNumber
             t.kind == "group" -> getString(R.string.signal_title)
-            else -> t.threadKey.substringAfter(":")
+            else -> com.wanderwildwood.kotozute.signal.SignalName.unknown
         }
 
         fun bind(t: SignalThread) {

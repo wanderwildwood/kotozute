@@ -84,7 +84,7 @@ interface SignalRepository {
         val withProfileKey: Int,
         val named: Int,
         val withUsername: Int,
-        /** Neither a name, a number, nor a username: nothing to show but a fragment of an id. */
+        /** Neither a name, a number, nor a username: nothing to show but "Unknown". */
         val nameless: Int
     )
 
@@ -596,6 +596,15 @@ interface SignalRepository {
      * group -- a one-to-one thread already says who it is at the top.
      */
     fun senderNamesFor(threadKey: String): Map<String, String>
+
+    /**
+     * Asks for names now because this thread was just opened: the person in a one-to-one
+     * thread, or the senders in a group that nobody has a name for. Renames threads when a
+     * name arrives. Blocking; never throws.
+     *
+     * @return how many names were learned, so a screen knows to read its names again.
+     */
+    fun refreshNamesOnOpen(threadKey: String): Int
 
     /** [archived] selects which shelf: the inbox, or the archive. */
     fun getThreads(archived: Boolean = false): RealmResults<SignalThread>

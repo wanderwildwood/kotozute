@@ -60,7 +60,6 @@ internal class SignalProfiles(
      * @return how many names were learned.
      */
     fun refreshMissingNames(): Int {
-        val changed = mutableListOf<Triple<String, String, String>>()
         // Nameless people first, then whoever has gone longest without being looked at.
         // Bounded per pass: each is a round trip and this runs after a received batch.
         // ⚠ Nothing at all while the server has told us to wait. This pass runs after every
@@ -84,7 +83,53 @@ internal class SignalProfiles(
         val namelessBefore = now - NAMELESS_RETRY_MS
         val pending = contacts.needingProfile(staleBefore, namelessBefore, PROFILES_PER_PASS)
         if (pending.isEmpty()) return 0
+        return fetchNames(pending)
+    }
 
+    /**
+     * Asks now for these people's profiles, because somebody just opened a conversation with
+     * them (or, for a group, with people in it who have no name here).
+     *
+     * Signal does the same when a conversation opens (`ConversationViewModel` ->
+     * `RetrieveProfileJob.enqueue(id, skipDebounce = false)`), and its only wait there is
+     * five minutes since the last fetch (`PROFILE_FETCH_DEBOUNCE_TIME`). So this skips the
+     * six-hour wait [refreshMissingNames] keeps for nameless people -- that wait is there so
+     * an unattended pass after every batch does not spend itself on the same few; an opened
+     * conversation is one person asking about one person -- and keeps upstream's five
+     * minutes, so going in and out of a thread does not become a request each time. A rate
+     * limit is still obeyed.
+     *
+     * [serviceIds] may be either kind; a phone-number identity paired with an account id is
+     * asked for by the account id, as the batch pass does (`COALESCE(aci, pni)`). Only people
+     * whose profile key is held can be named, and nobody else is asked.
+     *
+     * @return how many names were learned.
+     */
+    fun refreshNamesFor(serviceIds: Collection<String>): Int {
+        if (System.currentTimeMillis() < rateLimitedUntil) return 0
+        val now = System.currentTimeMillis()
+        val pending = serviceIds
+            .asSequence()
+            .filter { it.isNotBlank() }
+            .map { id ->
+                if (id.startsWith(PNI_PREFIX)) runCatching { contacts.aciForPni(id) }.getOrNull() ?: id else id
+            }
+            .distinct()
+            .mapNotNull { id ->
+                val key = runCatching { contacts.profileKeyFor(id) }.getOrNull() ?: return@mapNotNull null
+                val last = runCatching { contacts.lastProfileFetchFor(id) }.getOrNull() ?: 0L
+                if (!openFetchDue(last, now)) return@mapNotNull null
+                id to key
+            }
+            .take(PROFILES_PER_PASS)
+            .toList()
+        if (pending.isEmpty()) return 0
+        return fetchNames(pending)
+    }
+
+    /** One pass over [pending] (service id to profile key); see [refreshMissingNames]. */
+    private fun fetchNames(pending: List<Pair<String, ByteArray>>): Int {
+        val changed = mutableListOf<Triple<String, String, String>>()
         val learned = mutableListOf<SignalContactStore.Contact>()
         var limited: RateLimited? = null
 
@@ -494,6 +539,18 @@ internal class SignalProfiles(
          * unregistered contact (`UNREGISTERED_PROFILE_FETCH_DEBOUNCE_TIME`, 0f1b09ce47).
          */
         internal val NAMELESS_RETRY_MS = java.util.concurrent.TimeUnit.HOURS.toMillis(6)
+
+        /**
+         * The only wait before asking again for somebody whose conversation was just opened:
+         * upstream's `PROFILE_FETCH_DEBOUNCE_TIME`. See [refreshNamesFor].
+         */
+        internal val OPEN_FETCH_DEBOUNCE_MS = java.util.concurrent.TimeUnit.MINUTES.toMillis(5)
+
+        /** Whether an opened conversation should ask again, [lastFetch] being when it last did. */
+        internal fun openFetchDue(lastFetch: Long, now: Long): Boolean =
+            lastFetch <= 0L || now - lastFetch >= OPEN_FETCH_DEBOUNCE_MS || lastFetch > now
+
+        private const val PNI_PREFIX = "PNI:"
 
         /**
          * Whether the server's answer is that it has no profile for this person.

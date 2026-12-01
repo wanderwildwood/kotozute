@@ -814,6 +814,15 @@ class SettingsPresenter @Inject constructor(
                 )
             }
             .orEmpty()
+        // Which way group sends went: by sender key, one by one, or split. Shown once any group
+        // send has been counted, so a test on a real group can be read off the phone.
+        val routes = conn.groupRoutes
+            ?.let { counts ->
+                " · " + context.say(
+                    SignalWording.groupRoutes(counts) { at -> DateUtils.getRelativeTimeSpanString(at).toString() }
+                )
+            }
+            .orEmpty()
 
         // First, when it applies: it is the warning that comes before this phone is unlinked,
         // and the only fix is on the other phone. Signal shows it as a banner every week;
@@ -842,11 +851,11 @@ class SettingsPresenter @Inject constructor(
             // Before "offline", because it says whose fault the offline is. Only ever set by
             // Signal's own status check, never guessed from a failure here.
             !conn.signalConnected && conn.serviceOutage ->
-                due + idle + context.getString(R.string.settings_signal_status_outage) + received + stuck + who + copies
+                due + idle + context.getString(R.string.settings_signal_status_outage) + received + stuck + who + copies + routes
             !conn.signalConnected ->
-                due + idle + context.getString(R.string.settings_signal_status_direct_offline) + received + stuck + who + copies
+                due + idle + context.getString(R.string.settings_signal_status_direct_offline) + received + stuck + who + copies + routes
             else ->
-                due + idle + context.getString(R.string.settings_signal_status_direct_ok) + received + stuck + who + copies
+                due + idle + context.getString(R.string.settings_signal_status_direct_ok) + received + stuck + who + copies + routes
         }
     }
 

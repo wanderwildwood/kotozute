@@ -368,6 +368,34 @@ object SignalWording {
         return Words.Joined(listOf(parts, Words.Raw(" ("), last, Words.Raw(")")), "")
     }
 
+    /**
+     * Which way this phone's group sends went, for the Connection line: by sender key and one
+     * by one always, the rest only when there are any, and the last reason anybody went one by
+     * one when there is one.
+     *
+     * @param ago when, said relative to now; `DateUtils` on a device.
+     */
+    fun groupRoutes(counts: SignalRepository.GroupRouteCounts, ago: (Long) -> String): Words {
+        val parts = Words.Joined(
+            listOfNotNull(
+                Words.Res(
+                    R.string.settings_signal_status_group_routes,
+                    listOf("${counts.bySenderKey}", "${counts.oneByOne}")
+                ),
+                counts.split.counted(R.string.settings_signal_status_group_routes_split),
+                counts.keysHandedOut.counted(R.string.settings_signal_status_group_routes_keys),
+                counts.rotations.counted(R.string.settings_signal_status_group_routes_rotations)
+            ),
+            ", "
+        )
+        if (counts.oneByOne + counts.split == 0 || counts.lastReason.isBlank()) return parts
+        val last = Words.Res(
+            R.string.settings_signal_status_group_routes_last,
+            listOf(Words.Raw(counts.lastReason), Words.Raw(if (counts.lastAt > 0L) ago(counts.lastAt) else "?"))
+        )
+        return Words.Joined(listOf(parts, Words.Raw(" ("), last, Words.Raw(")")), "")
+    }
+
     /** The count in [id], or nothing when there are none. */
     private fun Int.counted(@StringRes id: Int): Words? =
         takeIf { it > 0 }?.let { Words.Res(id, listOf("$it")) }

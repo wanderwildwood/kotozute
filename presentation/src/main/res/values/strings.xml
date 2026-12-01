@@ -1556,6 +1556,14 @@
     <string name="settings_signal_status_sent_copies_held">%1$s kept to try again</string>
     <string name="settings_signal_status_sent_copies_refused">%1$s refused</string>
     <string name="settings_signal_status_sent_copies_last">last: %1$s, %2$s</string>
+    <!-- Which way this phone's group messages went, on the Connection line. The next three
+         are added only when there are any, joined with ", ". The reason is a short machine
+         reason and is shown as it is. -->
+    <string name="settings_signal_status_group_routes">Group sends: %1$s by sender key, %2$s one by one</string>
+    <string name="settings_signal_status_group_routes_split">%1$s split</string>
+    <string name="settings_signal_status_group_routes_keys">keys handed out: %1$s</string>
+    <string name="settings_signal_status_group_routes_rotations">keys replaced: %1$s</string>
+    <string name="settings_signal_status_group_routes_last">last one by one: %1$s, %2$s</string>
 
     <!-- Desktop Sync's row while it is on. "On" alone means a computer can reach it. -->
     <string name="settings_desktop_sync_summary_starting">Starting…</string>

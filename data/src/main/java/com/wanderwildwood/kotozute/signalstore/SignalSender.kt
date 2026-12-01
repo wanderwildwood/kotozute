@@ -284,6 +284,7 @@ internal class SignalSender(
                             result.success.devices.map { recipient.toProtocolAddress(it) }
                         )
                     }.onFailure { Timber.w(it, "signal retry: could not note that they hold our key") }
+                    GroupRouteCounter.keysHandedOut(result.success.devices.size)
                 }
                 Result.Sent(sentTimestamp)
             } else {
@@ -618,25 +619,27 @@ internal class SignalSender(
             override fun senderKey(
                 targets: List<ServiceId>,
                 reached: (List<SendMessageResult>) -> Unit
-            ): List<SendMessageResult> = sender.sendGroupDataMessage(
-                state!!.distributionId,
-                targets.map { SignalServiceAddress(it) },
-                targets.map { sealedSender.unidentifiedAccessFor(it.toString()) },
-                endorsements,
-                false,
-                contentHint,
-                message,
-                SignalServiceMessageSender.SenderKeyGroupEvents.EMPTY,
-                // urgent, as every group send here is
-                true,
-                false,
-                editTargetSentAt?.let {
-                    org.whispersystems.signalservice.api.messages.SignalServiceEditMessage(it, message)
-                },
-                org.whispersystems.signalservice.internal.push.http.PartialSendBatchCompleteListener { batch ->
-                    reached(batch)
-                }
-            )
+            ): List<SendMessageResult> = countingKeysHandedOut(state!!.distributionId) {
+                sender.sendGroupDataMessage(
+                    state!!.distributionId,
+                    targets.map { SignalServiceAddress(it) },
+                    targets.map { sealedSender.unidentifiedAccessFor(it.toString()) },
+                    endorsements,
+                    false,
+                    contentHint,
+                    message,
+                    SignalServiceMessageSender.SenderKeyGroupEvents.EMPTY,
+                    // urgent, as every group send here is
+                    true,
+                    false,
+                    editTargetSentAt?.let {
+                        org.whispersystems.signalservice.api.messages.SignalServiceEditMessage(it, message)
+                    },
+                    org.whispersystems.signalservice.internal.push.http.PartialSendBatchCompleteListener { batch ->
+                        reached(batch)
+                    }
+                )
+            }
 
             override fun legacy(
                 targets: List<ServiceId>,
@@ -684,7 +687,32 @@ internal class SignalSender(
             if (!stillCurrent) {
                 Timber.w("signal group send: the kept group changed while this send waited; one by one this time")
             }
-            route.send(split, senderKeyUsable = endorsements != null && stillCurrent, delivery = delivery, bySenderKey = bySenderKey)
+            route.send(
+                split, senderKeyUsable = endorsements != null && stillCurrent, delivery = delivery, bySenderKey = bySenderKey,
+                unusableReason = if (!stillCurrent) "changed while waiting" else "endorsement unusable"
+            )
+        }
+    }
+
+    /**
+     * Runs one sender-key send and counts the devices it newly recorded as holding our key for
+     * [distributionId]: the library hands the key out inside `sendGroupDataMessage` and records
+     * each device that took it (`markSenderKeySharedWith`). Under the group's lock, so nothing
+     * else changes that record meanwhile. Counted whether the send then threw or not: a key
+     * handed out was handed out. See [GroupRouteLedger].
+     */
+    private fun <T> countingKeysHandedOut(
+        distributionId: org.whispersystems.signalservice.api.push.DistributionId,
+        send: () -> T
+    ): T {
+        val before = runCatching { protocol.aci().getSenderKeySharedWith(distributionId) }.getOrNull()
+        try {
+            return send()
+        } finally {
+            if (before != null) {
+                runCatching { protocol.aci().getSenderKeySharedWith(distributionId) }.getOrNull()
+                    ?.let { after -> GroupRouteCounter.keysHandedOut((after - before).size) }
+            }
         }
     }
 

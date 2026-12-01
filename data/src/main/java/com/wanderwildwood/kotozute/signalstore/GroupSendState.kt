@@ -240,7 +240,12 @@ internal object GroupSendState {
     data class Split(
         val senderKey: List<ServiceId>,
         val legacy: List<ServiceId>,
-        val why: String
+        val why: String,
+        /**
+         * Why anybody goes one by one, as a short machine reason for [GroupRouteLedger] (no
+         * counts, names or numbers); blank when nobody does.
+         */
+        val fallback: String = ""
     )
 
     /**
@@ -272,9 +277,11 @@ internal object GroupSendState {
         minTargets: Int = MIN_SENDER_KEY_TARGETS,
         flagged: (ServiceId) -> Boolean
     ): Split {
-        if (state == null) return Split(emptyList(), targets, "no stored group state")
+        // Null only from the switch (SignalStore.sendRoute), or a group just made whose kept
+        // row could not be read.
+        if (state == null) return Split(emptyList(), targets, "no stored group state", "switch on")
         if (state.endorsementsExpireAt == 0L || state.endorsements.isEmpty()) {
-            return Split(emptyList(), targets, "no group send endorsements")
+            return Split(emptyList(), targets, "no group send endorsements", "no endorsement")
         }
         val members = state.members.toSet()
         val (senderKey, legacy) = targets.partition { target ->
@@ -282,9 +289,17 @@ internal object GroupSendState {
                 !flagged(target)
         }
         if (senderKey.size < maxOf(1, minTargets)) {
-            return Split(emptyList(), targets, "too few sender-key-capable members (${senderKey.size})")
+            val fallback = when {
+                targets.isEmpty() -> "no other members"
+                senderKey.size == 1 -> "one member only"
+                else -> "no member can take it"
+            }
+            return Split(emptyList(), targets, "too few sender-key-capable members (${senderKey.size})", fallback)
         }
-        return Split(senderKey, legacy, "sender key for ${senderKey.size} of ${targets.size}")
+        return Split(
+            senderKey, legacy, "sender key for ${senderKey.size} of ${targets.size}",
+            if (legacy.isEmpty()) "" else "some members cannot take it"
+        )
     }
 
     /**
@@ -533,6 +548,7 @@ internal class GroupSendStateStore(private val db: ProtocolDatabase) {
         db.writableDatabase.execSQL(
             "DELETE FROM sender_key_shared WHERE distribution_id = ${distributionId.asUuid().toSqlBlobLiteral()}"
         )
+        GroupRouteCounter.rotated()
     }
 
     /**

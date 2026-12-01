@@ -440,6 +440,25 @@ class SignalWordingTest {
     }
 
     @Test
+    fun `the group routes on the connection line`() {
+        fun routes(c: com.wanderwildwood.kotozute.repository.SignalRepository.GroupRouteCounts) =
+            English.of(SignalWording.groupRoutes(c) { "5 minutes ago" })
+        assertEquals(
+            "Group sends: 6 by sender key, 0 one by one, keys handed out: 3",
+            routes(com.wanderwildwood.kotozute.repository.SignalRepository.GroupRouteCounts(6, 0, 0, 3, 0, "", 0L))
+        )
+        assertEquals(
+            "Group sends: 6 by sender key, 2 one by one, 1 split, keys handed out: 3, keys replaced: 1 (last one by one: one member only, 5 minutes ago)",
+            routes(com.wanderwildwood.kotozute.repository.SignalRepository.GroupRouteCounts(6, 2, 1, 3, 1, "one member only", 1_000L))
+        )
+        // The switch on: every send one by one, and it says so.
+        assertEquals(
+            "Group sends: 0 by sender key, 4 one by one (last one by one: switch on, 5 minutes ago)",
+            routes(com.wanderwildwood.kotozute.repository.SignalRepository.GroupRouteCounts(0, 4, 0, 0, 0, "switch on", 1_000L))
+        )
+    }
+
+    @Test
     fun `the sent copies on the connection line`() {
         fun copies(c: com.wanderwildwood.kotozute.repository.SignalRepository.SentCopyCounts) =
             English.of(SignalWording.sentCopies(c) { "3 minutes ago" })

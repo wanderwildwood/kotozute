@@ -608,6 +608,7 @@ class SignalRepositoryImpl @Inject constructor(
         prefs.signalLastSync.set(0L)
         prefs.signalRejected.set("")
         sentCopies.clear()
+        groupRoutes.clear()
         // The same, for the whole account. "Delete Signal data" that leaves every attachment
         // on disk is not what the row says it does.
         val doomed = mutableListOf<String>()
@@ -3633,6 +3634,15 @@ class SignalRepositoryImpl @Inject constructor(
         load = { prefs.signalSentCopies.get() },
         keep = { prefs.signalSentCopies.set(it) }
     )
+
+    /**
+     * Which way this phone's group sends went, for the Connection line. Handed to the send
+     * path, which counts into it. See [com.wanderwildwood.kotozute.signalstore.GroupRouteLedger].
+     */
+    private val groupRoutes = com.wanderwildwood.kotozute.signalstore.GroupRouteLedger(
+        load = { prefs.signalGroupRoutes.get() },
+        keep = { prefs.signalGroupRoutes.set(it) }
+    ).also { com.wanderwildwood.kotozute.signalstore.GroupRouteCounter.ledger = it }
 
     /**
      * Our own messages the receive path counted as filed and the store did not keep where they
@@ -6748,6 +6758,7 @@ class SignalRepositoryImpl @Inject constructor(
             undecryptable = undecryptableCount(),
             contactCounts = runCatching { signalStore.contactCounts() }.getOrNull(),
             sentCopies = runCatching { sentCopies.counts() }.getOrNull()?.takeIf { it.seen > 0 },
+            groupRoutes = runCatching { groupRoutes.counts() }.getOrNull()?.takeIf { it.sends > 0 },
             undecryptableReasons =
                 runCatching { signalStore.undecryptableReasons() }.getOrDefault(emptyList()),
             enabled = prefs.signalEnabled.get(),

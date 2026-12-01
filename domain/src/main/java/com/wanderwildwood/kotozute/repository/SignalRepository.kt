@@ -37,6 +37,8 @@ interface SignalRepository {
         val contactCounts: ContactCounts? = null,
         /** What became of the copies of sends from the account's other devices. Diagnostic. */
         val sentCopies: SentCopyCounts? = null,
+        /** Which way this phone's group sends went. Diagnostic. */
+        val groupRoutes: GroupRouteCounts? = null,
         val enabled: Boolean,
         /** This phone's own connection to Signal is up. */
         val signalConnected: Boolean,
@@ -108,6 +110,29 @@ interface SignalRepository {
         /** When that was, or 0. */
         val lastAt: Long
     )
+
+    /**
+     * Which way this phone's group sends really went, counted after the library answered.
+     * Counts and one short machine reason only: never what a message said, nor who it went to.
+     */
+    data class GroupRouteCounts(
+        /** Sends where every member reached went by sender key. */
+        val bySenderKey: Int,
+        /** Sends where everybody went one by one. */
+        val oneByOne: Int,
+        /** Sends with some members each way. */
+        val split: Int,
+        /** Devices newly handed our sender key. */
+        val keysHandedOut: Int,
+        /** Times our sender key for a group was replaced. */
+        val rotations: Int,
+        /** Why the last send that was not wholly by sender key went one by one, or blank. */
+        val lastReason: String,
+        /** When that was, or 0. */
+        val lastAt: Long
+    ) {
+        val sends: Int get() = bySenderKey + oneByOne + split
+    }
 
     fun isConfigured(): Boolean
 

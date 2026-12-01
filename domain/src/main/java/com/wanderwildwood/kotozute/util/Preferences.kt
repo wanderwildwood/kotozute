@@ -319,6 +319,12 @@ class Preferences @Inject constructor(
      * numbers or names.
      */
     val signalSentCopies = rxPrefs.getString("signalSentCopies", "")
+
+    /**
+     * Which way this phone's group sends went: counts and the last short reason, one line.
+     * Kept and read by `GroupRouteLedger`; never message text, numbers or names.
+     */
+    val signalGroupRoutes = rxPrefs.getString("signalGroupRoutes", "")
     /**
      * Whether reading a Signal message tells the sender. Off by default: Signal has its
      * own read-receipt setting which cannot be read from here, and sending them when the

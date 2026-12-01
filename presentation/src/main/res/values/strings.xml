@@ -1103,7 +1103,7 @@
     <string name="settings_desktop_sync_link_none">Desktop Sync is on, but this phone has no usable address yet.</string>
     <string name="settings_desktop_sync_link_vpn_only">VPN only is on and no VPN is connected. Connect one, or switch VPN only off in Settings, Desktop Sync.</string>
     <string name="settings_desktop_sync_tls_title">Use HTTPS</string>
-    <string name="settings_desktop_sync_tls_summary">Needed before a browser will let the page use the microphone. The phone makes its own certificate, so every visit starts with a security warning you have to accept, and an already-paired browser needs the link again.</string>
+    <string name="settings_desktop_sync_tls_summary">Needed before a browser will let the page use the microphone. The phone makes its own certificate, which no browser can check, so the browser warns first: choose Advanced, then Proceed. It works on any network and needs no VPN. An already-paired browser needs the link again, and an app installed from the http address has to be installed again from the https one.</string>
     <string name="desktop_sync_tls_unavailable">HTTPS is on, and the phone could not prepare its certificate</string>
     <string name="settings_desktop_sync_vpn_only_title">VPN only</string>
     <string name="settings_desktop_sync_vpn_only_summary">Refuse connections that don\'t come through a VPN</string>

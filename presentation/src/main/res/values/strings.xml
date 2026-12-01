@@ -1079,6 +1079,8 @@
     <string name="signal_quote_missing">\u21b3 Replying to a message from before this thread synced</string>
     <string name="signal_quote_no_text">(a picture)</string>
     <string name="signal_reply">Reply</string>
+    <!-- The whole text of a notification from somebody whose conversation is still a message request: Signal's wording. -->
+    <string name="signal_notification_message_request">Message request</string>
     <string name="signal_notification_reply_failed">Your reply did not go. Open the conversation to send it again.</string>
     <string name="signal_replying">Replying to %1$s: %2$s — tap to cancel</string>
     <string name="signal_reaction_remove_mine">Remove my %1$s</string>

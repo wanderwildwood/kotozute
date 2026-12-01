@@ -145,7 +145,15 @@ class SignalNotifications @Inject constructor(
         val title = titleFor(message.threadKey).ifBlank {
             message.senderNumber.ifBlank { context.getString(R.string.signal_title) }
         }
+        // A conversation not yet accepted says only that, as Signal's does
+        // (`NotificationItem.getPrimaryText`: "Message request" until
+        // `isMessageRequestAccepted`), and offers nothing to do from the shade
+        // (`NotificationBuilder.addReplyActions` adds neither Reply nor Mark read): what a
+        // stranger wrote is read, and answered, on the request's own screen, with its
+        // Accept, Delete and Block.
+        val request = runCatching { signalRepo.isRequest(message.threadKey) }.getOrDefault(false)
         val text = when {
+            request -> context.getString(R.string.signal_notification_message_request)
             // A spoiler is blanked: a notification cannot be tapped open to reveal one, and the
             // lock screen shows it to anybody holding the phone.
             message.body.isNotBlank() -> com.wanderwildwood.kotozute.signalstore.BodyStyles.withSpoilersHidden(
@@ -163,7 +171,7 @@ class SignalNotifications @Inject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
@@ -172,8 +180,12 @@ class SignalNotifications @Inject constructor(
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(pending)
-            .addAction(readAction(message.threadKey))
-            .addAction(replyAction(message.threadKey))
+        if (!request) {
+            builder
+                .addAction(readAction(message.threadKey))
+                .addAction(replyAction(message.threadKey))
+        }
+        val notification = builder
             // Swiping it away is a decision about this message and the ones before it; see
             // [restore] and [SignalNotificationDismissedReceiver].
             .setDeleteIntent(

@@ -105,6 +105,12 @@ class SignalThreadActivity : QkThemedActivity() {
     /** Only groups need these; resolved once per load rather than per drawn row. */
     private var senderNames: Map<String, String> = emptyMap()
 
+    /**
+     * Still a message request. Nothing is written into one, so no message offers Reply:
+     * upstream's `MenuState.canReplyToMessage` (`!isDisplayingMessageRequest`).
+     */
+    private var isRequestThread = false
+
     /** Ask-mode link taps land here; the subscription in onCreate answers them. */
     private val messageLinkClicks: io.reactivex.subjects.Subject<android.net.Uri> =
         io.reactivex.subjects.PublishSubject.create()
@@ -2106,6 +2112,7 @@ class SignalThreadActivity : QkThemedActivity() {
      * accepting is for -- and a group offers no Block, which this app cannot do to a group.
      */
     private fun showRequest(request: Boolean, name: String) {
+        isRequestThread = request
         binding.requestBar.setVisible(request)
         binding.composer.setVisible(!request)
         if (!request) return
@@ -2420,7 +2427,7 @@ class SignalThreadActivity : QkThemedActivity() {
         endPoll: (() -> Unit)? = null
     ): List<Entry> {
         val actions = mutableListOf<Entry>()
-        actions += Entry(Act.REPLY, getString(R.string.signal_reply)) { startReply(sentAt) }
+        if (!isRequestThread) actions += Entry(Act.REPLY, getString(R.string.signal_reply)) { startReply(sentAt) }
         forward?.let { actions += Entry(Act.FORWARD, getString(R.string.signal_forward), it) }
         endPoll?.let { actions += Entry(Act.END_POLL, getString(R.string.signal_poll_end), it) }
         when (pinned) {

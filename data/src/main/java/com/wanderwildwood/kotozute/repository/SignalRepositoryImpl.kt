@@ -1771,6 +1771,7 @@ class SignalRepositoryImpl @Inject constructor(
         /** Its picture may be opened once by each person it reaches. */
         viewOnce: Boolean = false
     ): Long {
+        acceptIfRequest(threadKey)
         if (threadKey.startsWith("group:")) return sendDirectToGroup(threadKey, body, attachments, quote, resending, stylesJson, viewOnce)
         if (!threadKey.startsWith("direct:")) {
             throw IllegalStateException("cannot send to $threadKey")
@@ -3293,7 +3294,9 @@ class SignalRepositoryImpl @Inject constructor(
                 // or anything we sent, is not somebody asking.
                 request = !m.outgoing && m.source == "live" && !acceptedAlready(m)
             }
-        // Anything we send into a conversation answers it, as it does upstream.
+        // Anything we send into a conversation answers it, as it does upstream. A send from
+        // this phone has already accepted it properly before it went (acceptIfRequest); this
+        // is for our own message arriving from another device, which did the accepting there.
         if (m.outgoing && thread.request) thread.request = false
         // A message arriving brings an archived conversation back, as upstream's
         // `insertMessageInbox` does with `unarchive = true` -- unless it is muted and the
@@ -4357,6 +4360,28 @@ class SignalRepositoryImpl @Inject constructor(
             ?.let { runCatching { android.util.Base64.decode(it.removePrefix("group:"), android.util.Base64.NO_WRAP) }.getOrNull() }
 
     /**
+     * A message going into a conversation that is still a request accepts it first, the whole
+     * way: profile sharing on, and our other devices told (see [acceptRequest]).
+     *
+     * Signal does not let a message be written into a request at all -- the composer is
+     * replaced by the request's own bar (`ConversationFragment` -> `disabledInputView
+     * .showAsMessageRequest`), Reply is not offered on its messages
+     * (`MenuState.canReplyToMessage`, `!isDisplayingMessageRequest`), and its notification
+     * has no Reply (`NotificationBuilder.addReplyActions`, `isMessageRequestAccepted`). And
+     * whatever does get sent turns profile sharing on as it goes
+     * (`IndividualSendJob` / `PushGroupSendJob` -> `RecipientUtil.shareProfileIfFirstSecureMessage`).
+     * This is the second half, for any path the first misses -- a notification posted before
+     * this was so, a scheduled send, Desktop Sync, a share or a forward: clearing the flag on
+     * our own row, all this did before, left the account not sharing its profile with somebody
+     * it had just written to, and our other devices still showing the request.
+     */
+    private fun acceptIfRequest(threadKey: String) {
+        if (!isRequest(threadKey)) return
+        Timber.i("signal request: a message is going into it; accepting it first")
+        acceptRequest(threadKey)
+    }
+
+    /**
      * Accepts a message request: upstream's `MessageRequestRepository.acceptMessageRequest`.
      * The account shares its profile with them from now on, and our other devices are told.
      */
@@ -4577,6 +4602,7 @@ class SignalRepositoryImpl @Inject constructor(
         val masterKey = if (threadKey.startsWith("group:")) {
             Realm.getDefaultInstance().use { groupMasterKeyFor(it, threadKey) } ?: throw IllegalStateException("no group key")
         } else null
+        acceptIfRequest(threadKey)
         val (expiresIn, _) = timerFor(threadKey)
         val sentAt = signalStore.sendExtra(threadKey, masterKey, "poll", expiresIn) {
             withPollCreate(

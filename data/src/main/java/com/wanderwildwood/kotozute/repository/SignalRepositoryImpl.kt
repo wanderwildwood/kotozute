@@ -165,6 +165,10 @@ class SignalRepositoryImpl @Inject constructor(
     /** Threads whose messages have gone; see [messagesRemoved]. */
     private val removed = io.reactivex.subjects.PublishSubject.create<String>()
 
+    /** Threads where one of our own messages changed how it stands; see [sendStatesChanged]. */
+    // Serialized: sends, receipts and resends each emit from their own thread.
+    private val sendStates = io.reactivex.subjects.PublishSubject.create<String>().toSerialized()
+
     /** Threads read on another of the account's devices; see [conversationsRead]. */
     private val readElsewhere = io.reactivex.subjects.PublishSubject.create<String>()
 
@@ -1933,6 +1937,7 @@ class SignalRepositoryImpl @Inject constructor(
                     ?.sendState = SignalMessage.SEND_SENDING
             }
         }
+        sendStates.onNext(row.threadKey)
         val timing = SendTimings.current()
         timing?.lap(SendTimings.Stage.FILE)
         // Sending into a conversation in Deleted brought it back; its text half too.
@@ -1954,6 +1959,7 @@ class SignalRepositoryImpl @Inject constructor(
         state: Int,
         reason: com.wanderwildwood.kotozute.repository.SendFailure? = null
     ) {
+        var threadKey: String? = null
         Realm.getDefaultInstance().use { realm ->
             realm.executeTransaction { r ->
                 r.where(SignalMessage::class.java).equalTo("id", id).findFirst()?.let {
@@ -1961,9 +1967,12 @@ class SignalRepositoryImpl @Inject constructor(
                     it.sendFailure = if (state == SignalMessage.SEND_FAILED && reason != null) {
                         com.wanderwildwood.kotozute.repository.SendFailureCodec.encode(reason)
                     } else ""
+                    threadKey = it.threadKey
                 }
             }
         }
+        // After the commit, so the screen that hears it reads the new state. See [sendStatesChanged].
+        threadKey?.let(sendStates::onNext)
     }
 
     /**
@@ -2472,6 +2481,7 @@ class SignalRepositoryImpl @Inject constructor(
     private fun applyViewed(senderUuid: String, timestamps: List<Long>) {
         if (timestamps.isEmpty() || senderUuid.isBlank() || !prefs.signalReadReceipts.get()) return
         val now = System.currentTimeMillis()
+        val touched = mutableSetOf<String>()
         Realm.getDefaultInstance().use { realm ->
             realm.executeTransaction { r ->
                 r.where(SignalMessage::class.java)
@@ -2483,9 +2493,15 @@ class SignalRepositoryImpl @Inject constructor(
                     .beginsWith("threadKey", "group:")
                     .endGroup()
                     .findAll()
-                    .forEach { m -> if (m.viewedAt == 0L) m.viewedAt = now }
+                    .forEach { m ->
+                        if (m.viewedAt == 0L) {
+                            m.viewedAt = now
+                            touched += m.threadKey
+                        }
+                    }
             }
         }
+        touched.forEach(sendStates::onNext)
     }
 
     override fun applyReceipts(senderUuid: String, timestamps: List<Long>, read: Boolean): Int {
@@ -2511,6 +2527,7 @@ class SignalRepositoryImpl @Inject constructor(
         if (senderUuid.isBlank()) return 0
         val theirThread = "direct:$senderUuid"
         var changed = 0
+        val touched = mutableSetOf<String>()
         Realm.getDefaultInstance().use { realm ->
             realm.executeTransaction { r ->
                 r.where(SignalMessage::class.java)
@@ -2531,14 +2548,17 @@ class SignalRepositoryImpl @Inject constructor(
                         if (message.deliveredAt == 0L) {
                             message.deliveredAt = System.currentTimeMillis()
                             changed++
+                            touched += message.threadKey
                         }
                         if (read && message.readAt == 0L) {
                             message.readAt = System.currentTimeMillis()
                             changed++
+                            touched += message.threadKey
                         }
                     }
             }
         }
+        touched.forEach(sendStates::onNext)
         if (changed > 0) Timber.i("signal receipts: %d applied (read=%s)", changed, read)
         return changed
     }
@@ -6832,6 +6852,8 @@ class SignalRepositoryImpl @Inject constructor(
     override fun newIncoming(): Observable<SignalMessage> = incoming
 
     override fun messagesRemoved(): Observable<String> = removed
+
+    override fun sendStatesChanged(): Observable<String> = sendStates
 
     override fun conversationsRead(): Observable<String> = readElsewhere
 

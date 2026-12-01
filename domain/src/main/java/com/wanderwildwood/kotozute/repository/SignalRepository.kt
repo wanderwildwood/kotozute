@@ -1320,6 +1320,16 @@ interface SignalRepository {
     fun messagesRemoved(): Observable<String>
 
     /**
+     * Thread keys where one of our own messages has just changed how it stands: filed as
+     * sending, sent, not sent, delivered, read or opened. Emitted after the write has committed.
+     *
+     * The open conversation redraws the row from this rather than waiting for the database's
+     * own change notice: that notice reached the screen anywhere from at once to forty seconds
+     * after a send had settled, and until it came the row went on saying "Sending…".
+     */
+    fun sendStatesChanged(): Observable<String>
+
+    /**
      * Thread keys the account has finished reading: somewhere else, or here by any route other
      * than opening the conversation (mark all read, a selection, Desktop Sync).
      *

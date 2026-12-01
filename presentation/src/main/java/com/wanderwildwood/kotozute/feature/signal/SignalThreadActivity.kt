@@ -432,6 +432,14 @@ class SignalThreadActivity : QkThemedActivity() {
         refreshIdentityNotice()
         binding.empty.setVisible(results.isEmpty())
         markRead(results)
+        // A send settling, or a receipt coming in, redraws the row it changed as soon as the
+        // write is made. See [redrawChangedStatuses].
+        disposables.add(
+            signalRepo.sendStatesChanged()
+                .filter { it == threadKey }
+                .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+                .subscribe { redrawChangedStatuses() }
+        )
 
         // The composer is disabled, visibly and with a reason, whenever a send would
         // fail. Sending has no offline queue: a message the user thinks they sent and
@@ -623,6 +631,45 @@ class SignalThreadActivity : QkThemedActivity() {
      * read flag off every message in a long history took seconds each time: a thread brought
      * in from a desktop export took 4.5 s to open and as long again to show a sent message.
      */
+    /**
+     * Redraws each row on screen whose status line no longer says what it was drawn saying.
+     *
+     * ⛔ The rows are the live results, read at whatever moment this screen's copy of the
+     * database stands at, and that copy moved on only when Realm's change notice for the
+     * thread reached this screen. That notice is shared with every live list the app holds
+     * open and arrived anywhere from at once to forty seconds after a send had settled (timed
+     * on a Kompakt, 12-01: sent in 0.4 s, "Sending…" until 8.5 s; 40.8 s on the first send
+     * after a while in the background). Until it came, the row went on saying "Sending…" and
+     * people concluded sending was slow.
+     *
+     * Now the repository says when it has written a send's outcome or a receipt, and this
+     * brings the copy up to that write at once. `refresh` delivers the change notice itself
+     * when it had not come yet, and that redraws the list as it always has; otherwise only a
+     * row that now reads differently is redrawn -- one row, not the screen.
+     */
+    private fun redrawChangedStatuses() {
+        val results = messages ?: return
+        if (isFinishing || !results.isValid) return
+        runCatching { io.realm.Realm.getDefaultInstance().use { if (!it.isInTransaction) it.refresh() } }
+            .onFailure { Timber.w(it, "signal thread: could not catch up with a settled send") }
+        if (!results.isValid) return
+        var redrawn = false
+        val rv = binding.recyclerView
+        for (i in 0 until rv.childCount) {
+            val holder = rv.getChildViewHolder(rv.getChildAt(i)) as? MessageHolder ?: continue
+            // No position: the whole list is already waiting to be drawn again.
+            val position = holder.adapterPosition.takeIf { it != RecyclerView.NO_POSITION } ?: continue
+            val m = adapter.itemAt(position)?.takeIf { it.isValid } ?: continue
+            if (m.id != holder.boundId) continue
+            if (SignalRowStatus.of(m) != holder.boundStatus) {
+                adapter.notifyItemChanged(position)
+                redrawn = true
+            }
+        }
+        // A message that has just been refused is what the safety-number notice counts.
+        if (redrawn) refreshIdentityNotice()
+    }
+
     private fun markRead(data: List<SignalMessage>) {
         val results = data as? io.realm.RealmResults<SignalMessage>
         if (results == null) {
@@ -2872,6 +2919,9 @@ class SignalThreadActivity : QkThemedActivity() {
 
         fun matchCount(): Int = if (filter.isEmpty()) 0 else items.size
 
+        /** The message drawn at [position], or null when there is none. */
+        fun itemAt(position: Int): SignalMessage? = items.getOrNull(position)
+
         /** Where the message sent at [date] is on screen, or -1 when it is not. */
         fun positionOf(date: Long): Int = items.indexOfFirst { it.date == date }
 
@@ -2920,6 +2970,10 @@ class SignalThreadActivity : QkThemedActivity() {
     ) : RecyclerView.ViewHolder(b.root) {
         /** The message this holder is showing, as the selection would take it. */
         var current: Chosen? = null
+
+        /** The message this holder last drew, and what its status line said. See [redrawChangedStatuses]. */
+        var boundId: String? = null
+        var boundStatus: SignalRowStatus? = null
 
         init {
             // Pictures and the playing GIF/video keep their colours in dark mode.
@@ -3024,6 +3078,8 @@ class SignalThreadActivity : QkThemedActivity() {
             // one that did not go is where sending it again is offered, as Signal offers it on
             // the failed message itself.
             val sendState = if (m.outgoing) m.sendState else com.wanderwildwood.kotozute.model.SignalMessage.SEND_SENT
+            boundId = m.id
+            boundStatus = SignalRowStatus.of(m)
             b.status.setOnClickListener(null)
             b.status.isClickable = false
             when (sendState) {

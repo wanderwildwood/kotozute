@@ -32,6 +32,13 @@ android {
         minSdk 26
         targetSdkVersion 33
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+
+        // The fewest members a group send goes to by sender key (GroupSendState.split):
+        // upstream's 2. Changed only for a test build, with -PsenderKeyMinTargets=1, so the
+        // sender-key path can be tried on a group with one other member, as upstream's internal
+        // "remove sender key minimum" setting does. Never below 1.
+        buildConfigField "int", "SENDER_KEY_MIN_TARGETS",
+            "${Math.max(1, (project.findProperty('senderKeyMinTargets') ?: '2').toString().toInteger())}"
     }
 
     // Only for SignalNetworkConfig, which refuses to point a release build at Signal's

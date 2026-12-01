@@ -29,6 +29,13 @@ internal object GroupSendState {
      */
     val ENDORSEMENT_MARGIN_MS = TimeUnit.HOURS.toMillis(2)
 
+    /**
+     * The fewest sender-key-capable members a send needs to go by sender key: upstream's 2
+     * (`GroupSendUtil.sendMessage`). Only a test build made with `-PsenderKeyMinTargets=1`
+     * has another value; see data/build.gradle.
+     */
+    val MIN_SENDER_KEY_TARGETS: Int = com.wanderwildwood.kotozute.data.BuildConfig.SENDER_KEY_MIN_TARGETS
+
     /** One group as the last fetch left it. Service ids are the canonical strings. */
     data class Stored(
         /** The group's public identifier, hex. See [ProtocolStoreSchema.GROUP_SEND_STATE]. */
@@ -243,9 +250,11 @@ internal object GroupSendState {
      * - no usable endorsements -- everybody legacy ("No group send endorsements, using legacy");
      * - otherwise a target goes by sender key when it has an endorsement, is an ACI and is a
      *   member of the group as stored; anybody else legacy;
-     * - fewer than two sender-key targets -- everybody legacy ("Too few sender-key-capable
-     *   users"), because a multi-recipient send to one person costs a distribution message and
-     *   buys nothing.
+     * - fewer than [minTargets] sender-key targets, two unless a test build says otherwise --
+     *   everybody legacy ("Too few sender-key-capable users"), because a multi-recipient send
+     *   to one person costs a distribution message and buys nothing. One is upstream's internal
+     *   "remove sender key minimum" (`InternalValues.removeSenderKeyMinimum`), and upstream
+     *   sends a story to one person by sender key, so the server takes a send to one.
      *
      * One place this is not upstream's, on purpose. Upstream leaves out anybody marked
      * unregistered (`unregisteredTargets`, GroupSendUtil.java ~260) and can afford to: its
@@ -257,7 +266,12 @@ internal object GroupSendState {
      * did, and a success clears the mark ([SignalContactStore.markRegistered]). They are only
      * kept out of the sender-key send, where one 404 sends everybody back one by one.
      */
-    fun split(targets: List<ServiceId>, state: Stored?, flagged: (ServiceId) -> Boolean): Split {
+    fun split(
+        targets: List<ServiceId>,
+        state: Stored?,
+        minTargets: Int = MIN_SENDER_KEY_TARGETS,
+        flagged: (ServiceId) -> Boolean
+    ): Split {
         if (state == null) return Split(emptyList(), targets, "no stored group state")
         if (state.endorsementsExpireAt == 0L || state.endorsements.isEmpty()) {
             return Split(emptyList(), targets, "no group send endorsements")
@@ -267,7 +281,7 @@ internal object GroupSendState {
             target is ServiceId.ACI && target.toString() in members && target.toString() in state.endorsements &&
                 !flagged(target)
         }
-        if (senderKey.size < 2) {
+        if (senderKey.size < maxOf(1, minTargets)) {
             return Split(emptyList(), targets, "too few sender-key-capable members (${senderKey.size})")
         }
         return Split(senderKey, legacy, "sender key for ${senderKey.size} of ${targets.size}")

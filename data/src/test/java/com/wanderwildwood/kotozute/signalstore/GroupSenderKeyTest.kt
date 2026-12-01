@@ -89,9 +89,26 @@ class GroupSenderKeyTest {
     @Test
     fun `fewer than two sender-key members sends everybody one by one`() {
         val s = state(endorsed = listOf(self, ada))
-        val split = GroupSendState.split(listOf(ada, tomas, wren), s) { false }
+        val split = GroupSendState.split(listOf(ada, tomas, wren), s, minTargets = 2) { false }
         assertTrue(split.senderKey.isEmpty())
         assertEquals(listOf(ada, tomas, wren), split.legacy)
+    }
+
+    @Test
+    fun `one sender-key member goes by sender key only when a test build lowers the minimum to one`() {
+        // Ada is the only other member, endorsed: a group of two.
+        val s = state(members = listOf(self, ada), endorsed = listOf(self, ada))
+        val atTwo = GroupSendState.split(listOf(ada), s, minTargets = 2) { false }
+        assertTrue(atTwo.senderKey.isEmpty())
+        assertEquals(listOf(ada), atTwo.legacy)
+        val atOne = GroupSendState.split(listOf(ada), s, minTargets = 1) { false }
+        assertEquals(listOf(ada), atOne.senderKey)
+        assertTrue(atOne.legacy.isEmpty())
+        // A minimum of one still needs somebody who can take it: nobody endorsed is the old send.
+        val nobody = GroupSendState.split(listOf(ada), state(members = listOf(self, ada), endorsed = listOf(self)), minTargets = 1) { false }
+        assertTrue(nobody.senderKey.isEmpty())
+        // And nothing below one: zero is treated as one, so an empty group never goes by key.
+        assertTrue(GroupSendState.split(emptyList(), s, minTargets = 0) { false }.senderKey.isEmpty())
     }
 
     @Test

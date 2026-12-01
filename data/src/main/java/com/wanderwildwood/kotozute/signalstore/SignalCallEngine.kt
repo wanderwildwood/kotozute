@@ -84,7 +84,13 @@ internal class SignalCallEngine(
     ) {
         var accepted = false
         var connectedAt = 0L
+        /**
+         * Chosen on the screen, whenever: before an answer it is only remembered, and it is
+         * applied the moment the call connects, where the audio track is first enabled.
+         */
         var muted = false
+        /** Ours, and their phone has said it is ringing. */
+        var remoteRinging = false
         var reconnecting = false
         var ended = false
     }
@@ -248,8 +254,10 @@ internal class SignalCallEngine(
         val call = Active(remote, CallId(0), 0, false, System.currentTimeMillis(), outgoing = true)
         call.accepted = true
         active = call
-        publish(SignalCallState.Calling(peer, ringing = false))
+        // Call mode first, so the first state the screen sees already knows where the call
+        // is heard -- Speaker and Mute are there from the start, as in Signal.
         audio.start()
+        publishCurrent(call)
         ringback.start(Ringback.Tone.RINGING)
         try {
             m.call(remote, CallManager.CallMediaType.AUDIO_CALL, store.deviceId())
@@ -262,8 +270,8 @@ internal class SignalCallEngine(
         val call = active ?: return@execute
         if (call.accepted || call.ended) return@execute
         call.accepted = true
-        publish(SignalCallState.Connecting(call.peer.aci))
         audio.start()
+        publishCurrent(call)
         try {
             manager?.acceptCall(call.callId)
         } catch (e: CallException) {
@@ -293,24 +301,59 @@ internal class SignalCallEngine(
         }
     }
 
+    /**
+     * Upstream's split: before the call connects a mute is only remembered
+     * (`ActiveCallActionProcessorDelegate.handleSetMuteAudio` records `isMicrophoneEnabled`),
+     * and connecting applies it (`CallSetupActionProcessorDelegate.handleCallConnected` ->
+     * `setAudioEnable(isMicrophoneEnabled)`); once connected it goes to RingRTC at once
+     * (`ConnectedCallActionProcessor`). Enabling the track before then would undo RingRTC's
+     * own "disabled until connected".
+     */
     override fun setMuted(muted: Boolean) = worker.execute {
         val call = active ?: return@execute
+        if (call.ended) return@execute
         call.muted = muted
-        runCatching { manager?.setAudioEnable(!muted) }
-        publishConnected(call)
+        if (call.connectedAt > 0) runCatching { manager?.setAudioEnable(!muted) }
+        publishCurrent(call)
     }
 
     override fun selectOutput(output: com.wanderwildwood.kotozute.repository.AudioOutput) {
         audio.select(output)
     }
 
-    private fun publishConnected(call: Active) {
-        if (call.connectedAt > 0 && !call.ended) {
-            publish(
+    /**
+     * The call as it stands, with its mute and output. Nothing while it is still ringing here
+     * or once it is over: those screens show neither.
+     */
+    private fun publishCurrent(call: Active) {
+        when (CallPhase.of(call.outgoing, call.accepted, call.connectedAt > 0, call.ended)) {
+            CallPhase.CONNECTED -> publish(
                 SignalCallState.Connected(
                     call.peer.aci, call.connectedAt, call.muted, audio.output, audio.outputs, call.reconnecting
                 )
             )
+            CallPhase.CALLING -> publish(
+                SignalCallState.Calling(call.peer.aci, call.remoteRinging, call.muted, audio.output, audio.outputs)
+            )
+            CallPhase.CONNECTING -> publish(
+                SignalCallState.Connecting(call.peer.aci, call.muted, audio.output, audio.outputs)
+            )
+            CallPhase.NONE -> Unit
+        }
+    }
+
+    /** Which state [publishCurrent] draws; apart so it can be tested without RingRTC. */
+    internal enum class CallPhase {
+        NONE, CALLING, CONNECTING, CONNECTED;
+
+        companion object {
+            fun of(outgoing: Boolean, accepted: Boolean, connected: Boolean, ended: Boolean): CallPhase = when {
+                ended -> NONE
+                connected -> CONNECTED
+                outgoing -> CALLING
+                accepted -> CONNECTING
+                else -> NONE
+            }
         }
     }
 
@@ -385,7 +428,7 @@ internal class SignalCallEngine(
             Timber.i("signal calls: event %s", event)
             when (event) {
                 CallManager.CallEvent.LOCAL_RINGING -> publish(SignalCallState.Ringing(call.peer.aci, call.video))
-                CallManager.CallEvent.REMOTE_RINGING -> publish(SignalCallState.Calling(call.peer.aci, ringing = true))
+                CallManager.CallEvent.REMOTE_RINGING -> { call.remoteRinging = true; publishCurrent(call) }
                 CallManager.CallEvent.LOCAL_CONNECTED, CallManager.CallEvent.REMOTE_CONNECTED -> {
                     if (call.connectedAt == 0L) {
                         call.connectedAt = System.currentTimeMillis()
@@ -406,10 +449,10 @@ internal class SignalCallEngine(
                         }
                     }
                     call.reconnecting = false
-                    publishConnected(call)
+                    publishCurrent(call)
                 }
-                CallManager.CallEvent.RECONNECTING -> { call.reconnecting = true; publishConnected(call) }
-                CallManager.CallEvent.RECONNECTED -> { call.reconnecting = false; publishConnected(call) }
+                CallManager.CallEvent.RECONNECTING -> { call.reconnecting = true; publishCurrent(call) }
+                CallManager.CallEvent.RECONNECTED -> { call.reconnecting = false; publishCurrent(call) }
                 CallManager.CallEvent.RECEIVED_OFFER_EXPIRED -> {
                     settle(call, CallOutcome.MISSED)
                     end(call, EndReason.TIMED_OUT)
@@ -591,7 +634,7 @@ internal class SignalCallEngine(
 
     /** Where the call is heard. See [CallAudio]. A change of output redraws the call. */
     private val audio = CallAudio(context) {
-        worker.execute { active?.let { publishConnected(it) } }
+        worker.execute { active?.let { publishCurrent(it) } }
     }
 
     /**

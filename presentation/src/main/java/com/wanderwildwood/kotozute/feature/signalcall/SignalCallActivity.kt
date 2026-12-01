@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import com.wanderwildwood.kotozute.R
 import com.wanderwildwood.kotozute.common.base.QkThemedActivity
 import com.wanderwildwood.kotozute.databinding.SignalCallActivityBinding
+import com.wanderwildwood.kotozute.repository.CallAudioControls
 import com.wanderwildwood.kotozute.repository.SignalCallState
 import com.wanderwildwood.kotozute.repository.SignalCallState.EndReason
 import com.wanderwildwood.kotozute.repository.SignalRepository
@@ -63,17 +64,15 @@ class SignalCallActivity : QkThemedActivity() {
         binding.answer.setOnClickListener { askToAnswer() }
         binding.decline.setOnClickListener { signalRepo.calls().decline() }
         binding.hangUp.setOnClickListener { signalRepo.calls().hangUp() }
+        // From the moment a call is placed, as in Signal: a mute chosen while it rings holds
+        // when they answer (the engine applies it as the call connects).
         binding.mute.setOnClickListener {
-            (shown as? SignalCallState.Connected)?.let { signalRepo.calls().setMuted(!it.muted) }
+            CallAudioControls.of(shown)?.let { signalRepo.calls().setMuted(!it.muted) }
         }
         // One button for where the call is heard: each tap moves to the next output there is,
         // so earpiece and speaker toggle as before, and a headset or Bluetooth joins the round.
         binding.speaker.setOnClickListener {
-            (shown as? SignalCallState.Connected)?.let { call ->
-                if (call.outputs.size < 2) return@let
-                val next = call.outputs[(call.outputs.indexOf(call.output) + 1) % call.outputs.size]
-                signalRepo.calls().selectOutput(next)
-            }
+            CallAudioControls.of(shown)?.nextOutput()?.let { signalRepo.calls().selectOutput(it) }
         }
         handleAction(intent)
     }
@@ -141,24 +140,24 @@ class SignalCallActivity : QkThemedActivity() {
                 binding.status.setText(if (state.ringing) R.string.signal_call_remote_ringing else R.string.signal_call_calling)
                 binding.ringing.visibility = View.GONE
                 binding.inCall.visibility = View.VISIBLE
-                // Nothing to mute or move until somebody answers.
-                binding.inCallControls.visibility = View.GONE
+                // Mute and Speaker while it rings, as Signal shows them from the moment a call
+                // is placed (`WebRtcControls.displayMuteAudio` / `displayAudioToggle`:
+                // `isAtLeastOutgoing`): somebody waiting on a ringing call often wants it on
+                // the speaker before anyone answers.
+                showAudioControls(state)
             }
             is SignalCallState.Connecting -> {
                 binding.name.text = SignalCallService.nameOf(this, state.peer)
                 binding.status.setText(R.string.signal_call_connecting)
                 binding.ringing.visibility = View.GONE
                 binding.inCall.visibility = View.VISIBLE
-                binding.inCallControls.visibility = View.GONE
+                showAudioControls(state)
             }
             is SignalCallState.Connected -> {
                 binding.name.text = SignalCallService.nameOf(this, state.peer)
                 binding.ringing.visibility = View.GONE
                 binding.inCall.visibility = View.VISIBLE
-                binding.inCallControls.visibility = View.VISIBLE
-                binding.mute.setText(if (state.muted) R.string.signal_call_unmute else R.string.signal_call_mute)
-                binding.speaker.text = getString(R.string.signal_call_audio, getString(outputName(state.output)))
-                binding.speaker.isEnabled = state.outputs.size > 1
+                showAudioControls(state)
                 tick(state)
             }
             is SignalCallState.Ended -> {
@@ -177,6 +176,16 @@ class SignalCallActivity : QkThemedActivity() {
             }
         }
         if (state !is SignalCallState.Idle) seenCall = true
+    }
+
+    /** Mute and where it is heard, for any state that has them. */
+    private fun showAudioControls(state: SignalCallState) {
+        val controls = CallAudioControls.of(state)
+        binding.inCallControls.visibility = if (controls != null) View.VISIBLE else View.GONE
+        controls ?: return
+        binding.mute.setText(if (controls.muted) R.string.signal_call_unmute else R.string.signal_call_mute)
+        binding.speaker.text = getString(R.string.signal_call_audio, getString(outputName(controls.output)))
+        binding.speaker.isEnabled = controls.outputs.size > 1
     }
 
     /** The call's length, or that the connection is being found again. */

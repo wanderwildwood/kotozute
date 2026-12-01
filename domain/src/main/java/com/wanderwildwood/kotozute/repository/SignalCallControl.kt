@@ -18,11 +18,26 @@ sealed class SignalCallState {
     /**
      * Calling somebody from here. [ringing] once their phone has said it is ringing; before
      * that the call is still being set up.
+     *
+     * Mute and where it is heard already apply, as in Signal (`WebRtcControls`: mute and the
+     * audio toggle show from `OUTGOING` on): the phone is in call mode from the first moment,
+     * and a mute chosen now holds when they answer.
      */
-    data class Calling(val peer: String, val ringing: Boolean) : SignalCallState()
+    data class Calling(
+        val peer: String,
+        val ringing: Boolean,
+        val muted: Boolean = false,
+        val output: AudioOutput = AudioOutput.EARPIECE,
+        val outputs: List<AudioOutput> = emptyList()
+    ) : SignalCallState()
 
-    /** Accepted here, and the two ends are still finding each other. */
-    data class Connecting(val peer: String) : SignalCallState()
+    /** Accepted here, and the two ends are still finding each other. Mute and output as [Calling]. */
+    data class Connecting(
+        val peer: String,
+        val muted: Boolean = false,
+        val output: AudioOutput = AudioOutput.EARPIECE,
+        val outputs: List<AudioOutput> = emptyList()
+    ) : SignalCallState()
 
     /** Talking. [since] is when the audio first connected, for the timer. */
     data class Connected(
@@ -40,6 +55,31 @@ sealed class SignalCallState {
     data class Ended(val peer: String, val why: EndReason) : SignalCallState()
 
     enum class EndReason { HUNG_UP, THEY_HUNG_UP, DECLINED, ANSWERED_ELSEWHERE, DECLINED_ELSEWHERE, BUSY, FAILED, TIMED_OUT }
+}
+
+/**
+ * Mute and output, read off whichever state has them: placing a call, connecting, or
+ * talking. Null while it rings here and once it is over, where the screen shows neither.
+ */
+data class CallAudioControls(
+    val muted: Boolean,
+    val output: AudioOutput,
+    val outputs: List<AudioOutput>
+) {
+    /** The next output in the round from the one in use, or null with nothing to move to. */
+    fun nextOutput(): AudioOutput? {
+        if (outputs.size < 2) return null
+        return outputs[(outputs.indexOf(output) + 1) % outputs.size]
+    }
+
+    companion object {
+        fun of(state: SignalCallState?): CallAudioControls? = when (state) {
+            is SignalCallState.Calling -> CallAudioControls(state.muted, state.output, state.outputs)
+            is SignalCallState.Connecting -> CallAudioControls(state.muted, state.output, state.outputs)
+            is SignalCallState.Connected -> CallAudioControls(state.muted, state.output, state.outputs)
+            else -> null
+        }
+    }
 }
 
 /**

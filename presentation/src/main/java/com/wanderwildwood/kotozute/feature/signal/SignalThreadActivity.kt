@@ -2603,6 +2603,13 @@ class SignalThreadActivity : QkThemedActivity() {
         val picked = chosenInOrder()
         if (picked.isEmpty()) return false
         when (itemId) {
+            R.id.signalSelReply, R.id.signalSelReact -> {
+                // The one message's own entry, so the bar does exactly what ⋮ did.
+                val act = if (itemId == R.id.signalSelReply) Act.REPLY else Act.REACT
+                val entry = picked.singleOrNull()?.entries?.invoke()?.firstOrNull { it.act == act } ?: return false
+                clearChosen()
+                entry.run()
+            }
             R.id.signalSelCopy -> { clearChosen(); copyText(picked.map { it.body }.filter { it.isNotBlank() }.joinToString("\n\n")) }
             R.id.signalSelShare -> { val text = chosenText(); clearChosen(); shareText(text) }
             R.id.signalSelForward -> {
@@ -2630,9 +2637,12 @@ class SignalThreadActivity : QkThemedActivity() {
         return true
     }
 
-    /** The one message's entries that are not already on the bar as icons. */
+    /**
+     * The one message's entries that are not already on the bar as icons. Forward is not one
+     * of them: for a single message it lives here, and Reply and React have its place.
+     */
     private fun overflowEntries(entries: List<Entry>): List<Entry> =
-        entries.filterNot { it.act == Act.COPY || it.act == Act.FORWARD || it.act == Act.DELETE }
+        entries.filterNot { it.act in SINGLE_BAR_ACTS }
 
     private fun prepareSelectionMenu(menu: Menu) {
         val selecting = chosen.isNotEmpty()
@@ -2642,13 +2652,18 @@ class SignalThreadActivity : QkThemedActivity() {
         ).forEach { id -> if (selecting) menu.findItem(id)?.isVisible = false }
         menu.removeGroup(SINGLE_ENTRY_GROUP)
         val single = chosen.values.singleOrNull()
+        val singleEntries = single?.entries?.invoke().orEmpty()
+        // One message: Reply and React lead, where its own entries offer them (see
+        // signal_thread.xml), and Forward moves under ⋮ with the rest of its entries.
+        menu.findItem(R.id.signalSelReply)?.isVisible = single != null && singleEntries.any { it.act == Act.REPLY }
+        menu.findItem(R.id.signalSelReact)?.isVisible = single != null && singleEntries.any { it.act == Act.REACT }
         menu.findItem(R.id.signalSelCopy)?.isVisible = selecting && chosenHasText()
-        menu.findItem(R.id.signalSelForward)?.isVisible = selecting && chosenForwardable()
+        menu.findItem(R.id.signalSelForward)?.isVisible = selecting && single == null && chosenForwardable()
         menu.findItem(R.id.signalSelDelete)?.isVisible = selecting
         // Share is one of the single message's own entries; for several it stands alone.
         menu.findItem(R.id.signalSelShare)?.isVisible = selecting && single == null && chosenHasText()
         if (single != null) {
-            overflowEntries(single.entries()).forEachIndexed { i, entry ->
+            overflowEntries(singleEntries).forEachIndexed { i, entry ->
                 menu.add(SINGLE_ENTRY_GROUP, SINGLE_ENTRY_BASE + i, SINGLE_ENTRY_ORDER + i, entry.label)
                     .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
             }
@@ -2885,6 +2900,8 @@ class SignalThreadActivity : QkThemedActivity() {
         private const val SPOILER_SHADE = 0xFFD0D0D0.toInt()
 
         /** The chosen message's own entries, added under ⋮ by [prepareSelectionMenu]. */
+        /** What the bar shows as icons for one chosen message, and so leaves out of ⋮. */
+        private val SINGLE_BAR_ACTS = setOf(Act.REPLY, Act.REACT, Act.COPY, Act.DELETE)
         private const val SINGLE_ENTRY_GROUP = 0x51
         private const val SINGLE_ENTRY_BASE = 0x5100
         private const val SINGLE_ENTRY_ORDER = 1000

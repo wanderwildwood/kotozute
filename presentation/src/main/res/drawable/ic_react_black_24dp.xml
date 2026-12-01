@@ -1,0 +1,25 @@
+<!-- React, on the selection bar: a plain smiling face in outline, drawn with the same
+     two-unit line as the copy icon beside it. Tinted like every bar icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24.0"
+    android:viewportHeight="24.0">
+    <!-- The face. -->
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:pathData="M12,3a9,9 0,1 1,0 18a9,9 0,1 1,0 -18z" />
+    <!-- The eyes: two dots, made as round-capped strokes rather than fills. -->
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M9,9.5L9,10M15,9.5L15,10" />
+    <!-- The smile. -->
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M8.5,14.5Q12,17.5 15.5,14.5" />
+</vector>

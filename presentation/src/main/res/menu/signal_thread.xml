@@ -10,8 +10,26 @@
         android:title="@string/signal_call_start"
         android:visible="false"
         app:showAsAction="always" />
-    <!-- While messages are chosen: the same icons, in the same places, as the SMS thread's
-         selection bar. The rest of one message's entries are added under the overflow. -->
+    <!-- While messages are chosen. With several: Copy, Forward, Delete, the same icons in the
+         same places as the SMS thread's selection bar (compose.xml), which is unchanged. With
+         one: Reply, React, Copy, Delete, and Forward goes under the overflow with the rest of
+         that message's entries -- Signal's own bar for one message leads with reply and
+         react, the two things done to a single message most, and a 480px bar holds four.
+         The two bars no longer match for one message on purpose: an SMS has no reactions,
+         and its Reply is the composer below it. Reply and React show only where the
+         message's own entries offer them (not on calls, changes, or messages that did not go). -->
+    <item
+        android:id="@+id/signalSelReply"
+        android:icon="@drawable/ic_reply_white_24dp"
+        android:title="@string/signal_reply"
+        android:visible="false"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/signalSelReact"
+        android:icon="@drawable/ic_react_black_24dp"
+        android:title="@string/signal_react"
+        android:visible="false"
+        app:showAsAction="always" />
     <item
         android:id="@+id/signalSelCopy"
         android:icon="@drawable/ic_content_copy_black_24dp"

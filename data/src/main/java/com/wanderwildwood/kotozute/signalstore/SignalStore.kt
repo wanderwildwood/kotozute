@@ -91,6 +91,38 @@ class SignalStore(private val context: Context) {
         }
     }.getOrDefault(emptyList())
 
+    /**
+     * The kept envelopes that would not decrypt, as (from our own other devices, from anybody
+     * else). Processing failures are left out: those decrypted. See [UnreadLedger.keptIsOwn].
+     */
+    fun undecryptableSplit(): Pair<Int, Int> = withStoreLock(database) {
+        val self = runCatching { account.credentials().aci }.getOrNull()
+        var own = 0
+        var others = 0
+        database.readableDatabase.rawQuery(
+            "SELECT serialized, retry_requested, retry_sender, retry_device FROM envelope " +
+                "WHERE failure IS NOT NULL AND unprocessed IS NULL",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val source = runCatching {
+                    SignalReceiver.senderOf(
+                        org.whispersystems.signalservice.internal.push.Envelope.ADAPTER.decode(c.getBlob(0))
+                    )
+                }.getOrNull()
+                val isOwn = UnreadLedger.keptIsOwn(
+                    retryRequested = c.getInt(1) != 0,
+                    retrySender = if (c.isNull(2)) null else c.getString(2),
+                    retryDevice = if (c.isNull(3)) 0 else c.getInt(3),
+                    envelopeSender = source,
+                    selfAci = self
+                )
+                if (isOwn) own++ else others++
+            }
+        }
+        own to others
+    }
+
     /** Envelopes kept because they would not decrypt. See [SignalReceiver]. */
     fun undecryptableCount(): Int = withStoreLock(database) {
         database.readableDatabase.rawQuery("SELECT count(*) FROM envelope", null)

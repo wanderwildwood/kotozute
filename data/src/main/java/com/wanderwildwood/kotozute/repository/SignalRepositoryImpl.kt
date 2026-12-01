@@ -609,6 +609,7 @@ class SignalRepositoryImpl @Inject constructor(
         prefs.signalRejected.set("")
         sentCopies.clear()
         groupRoutes.clear()
+        unreadLedger.clear()
         // The same, for the whole account. "Delete Signal data" that leaves every attachment
         // on disk is not what the row says it does.
         val doomed = mutableListOf<String>()
@@ -3645,6 +3646,21 @@ class SignalRepositoryImpl @Inject constructor(
     ).also { com.wanderwildwood.kotozute.signalstore.GroupRouteCounter.ledger = it }
 
     /**
+     * The messages that would not decrypt, split by whose they were and what was done about
+     * them, for the Connection line. See [com.wanderwildwood.kotozute.signalstore.UnreadLedger].
+     */
+    private val unreadLedger = com.wanderwildwood.kotozute.signalstore.UnreadLedger(
+        load = { prefs.signalUnread.get() },
+        keep = { prefs.signalUnread.set(it) }
+    )
+
+    /** What [unreadLedger] keeps, with the kept envelopes split in; null while there is nothing. */
+    private fun unreadCounts(): SignalRepository.UnreadCounts? {
+        val (own, others) = runCatching { signalStore.undecryptableSplit() }.getOrDefault(0 to 0)
+        return unreadLedger.counts().copy(ownKept = own, othersKept = others).takeIf { it.any }
+    }
+
+    /**
      * Our own messages the receive path counted as filed and the store did not keep where they
      * were going: [store] leaves a row in the conversation it is in rather than move it, and
      * says so only in a log line a release build drops. Asked of the database after the batch,
@@ -3688,6 +3704,11 @@ class SignalRepositoryImpl @Inject constructor(
             outcome: com.wanderwildwood.kotozute.signalstore.SentCopyLedger.Outcome,
             reason: String
         ) = sentCopies.record(outcome, reason)
+
+        override fun unreadable(ownDevice: Int?, reason: String, retryReceiptSent: Boolean) =
+            unreadLedger.failed(ownDevice, reason, retryReceiptSent)
+
+        override fun selfSessionReset(outcome: SignalRepository.SelfReset) = unreadLedger.reset(outcome)
 
         override fun receipts(sender: String, timestamps: List<Long>, read: Boolean) {
             // applyReceipts answers with how many rows it changed, which is of use to the
@@ -6759,6 +6780,7 @@ class SignalRepositoryImpl @Inject constructor(
             contactCounts = runCatching { signalStore.contactCounts() }.getOrNull(),
             sentCopies = runCatching { sentCopies.counts() }.getOrNull()?.takeIf { it.seen > 0 },
             groupRoutes = runCatching { groupRoutes.counts() }.getOrNull()?.takeIf { it.sends > 0 },
+            unread = runCatching { unreadCounts() }.getOrNull(),
             undecryptableReasons =
                 runCatching { signalStore.undecryptableReasons() }.getOrDefault(emptyList()),
             enabled = prefs.signalEnabled.get(),

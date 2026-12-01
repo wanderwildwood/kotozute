@@ -1564,6 +1564,19 @@
     <string name="settings_signal_status_group_routes_keys">keys handed out: %1$s</string>
     <string name="settings_signal_status_group_routes_rotations">keys replaced: %1$s</string>
     <string name="settings_signal_status_group_routes_last">last one by one: %1$s, %2$s</string>
+    <!-- The messages that would not decrypt, split by whose they were, on the Connection line.
+         "Kept" are still held to try again; "new" are counted since this version. The device is
+         a number, the reason an exception's class, shown as it is. -->
+    <string name="settings_signal_status_unread_own">From your other devices: %1$s kept, %2$s new</string>
+    <string name="settings_signal_status_unread_own_last">last: device %1$s, %2$s, %3$s</string>
+    <string name="settings_signal_status_unread_no_receipt">no retry receipt</string>
+    <string name="settings_signal_status_unread_reset_none">no session reset yet</string>
+    <string name="settings_signal_status_unread_reset_sent">session reset %1$s, null message sent</string>
+    <string name="settings_signal_status_unread_reset_not_due">session reset %1$s, null message not due yet</string>
+    <string name="settings_signal_status_unread_reset_failed">session reset %1$s, null message did not go</string>
+    <string name="settings_signal_status_unread_others">From other people: %1$s kept, %2$s new</string>
+    <string name="settings_signal_status_unread_receipts">retry receipts sent: %1$s, not sent: %2$s</string>
+    <string name="settings_signal_status_unread_others_last">last: %1$s, %2$s</string>
 
     <!-- Desktop Sync's row while it is on. "On" alone means a computer can reach it. -->
     <string name="settings_desktop_sync_summary_starting">Starting…</string>

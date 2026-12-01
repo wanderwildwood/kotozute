@@ -325,6 +325,13 @@ class Preferences @Inject constructor(
      * Kept and read by `GroupRouteLedger`; never message text, numbers or names.
      */
     val signalGroupRoutes = rxPrefs.getString("signalGroupRoutes", "")
+
+    /**
+     * The Signal messages that would not decrypt, split by whose they were and what was done
+     * about them: counts, a device number, an exception's class and times, one line. Kept and
+     * read by `UnreadLedger`; never message text, numbers or names.
+     */
+    val signalUnread = rxPrefs.getString("signalUnread", "")
     /**
      * Whether reading a Signal message tells the sender. Off by default: Signal has its
      * own read-receipt setting which cannot be read from here, and sending them when the

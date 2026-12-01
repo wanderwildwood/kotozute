@@ -477,6 +477,50 @@ class SignalWordingTest {
         )
     }
 
+    @Test
+    fun `the unreadable messages split by whose they were`() {
+        fun unread(c: com.wanderwildwood.kotozute.repository.SignalRepository.UnreadCounts) =
+            SignalWording.unread(c) { "4 minutes ago" }?.let { English.of(it) }
+        assertEquals(null, unread(com.wanderwildwood.kotozute.repository.SignalRepository.UnreadCounts()))
+        // Kept from before this version: no device or reset known yet.
+        assertEquals(
+            "From your other devices: 120 kept, 0 new (no session reset yet) · " +
+                "From other people: 8 kept, 0 new (retry receipts sent: 0, not sent: 0)",
+            unread(com.wanderwildwood.kotozute.repository.SignalRepository.UnreadCounts(ownKept = 120, othersKept = 8))
+        )
+        assertEquals(
+            "From your other devices: 121 kept, 1 new (last: device 3, ProtocolInvalidMessageException, 4 minutes ago; " +
+                "no retry receipt; session reset 4 minutes ago, null message sent)",
+            unread(
+                com.wanderwildwood.kotozute.repository.SignalRepository.UnreadCounts(
+                    ownKept = 121, ownNew = 1, lastOwnDevice = 3,
+                    lastOwnReason = "ProtocolInvalidMessageException", lastOwnAt = 1_000L,
+                    reset = com.wanderwildwood.kotozute.repository.SignalRepository.SelfReset.SENT, resetAt = 1_000L
+                )
+            )
+        )
+        assertEquals(
+            "From other people: 2 kept, 2 new (retry receipts sent: 1, not sent: 1; last: ProtocolNoSessionException, 4 minutes ago)",
+            unread(
+                com.wanderwildwood.kotozute.repository.SignalRepository.UnreadCounts(
+                    othersKept = 2, othersNew = 2, receiptsSent = 1, receiptsNotSent = 1,
+                    lastOtherReason = "ProtocolNoSessionException", lastOtherAt = 1_000L
+                )
+            )
+        )
+        assertEquals(
+            "From your other devices: 1 kept, 1 new (last: device 2, ProtocolInvalidMessageException, 4 minutes ago; " +
+                "no retry receipt; session reset 4 minutes ago, null message did not go)",
+            unread(
+                com.wanderwildwood.kotozute.repository.SignalRepository.UnreadCounts(
+                    ownKept = 1, ownNew = 1, lastOwnDevice = 2,
+                    lastOwnReason = "ProtocolInvalidMessageException", lastOwnAt = 1_000L,
+                    reset = com.wanderwildwood.kotozute.repository.SignalRepository.SelfReset.FAILED, resetAt = 1_000L
+                )
+            )
+        )
+    }
+
     // -- the server refusing this device -------------------------------------------------------
 
     @Test

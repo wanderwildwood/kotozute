@@ -30,6 +30,16 @@ interface SignalEvents {
      */
     fun sentCopy(outcome: SentCopyLedger.Outcome, reason: String) {}
 
+    /**
+     * A message would not decrypt, on its first try: from which of our own devices (null for
+     * anybody else), the exception's class, and whether its sender was asked to resend.
+     * See [UnreadLedger].
+     */
+    fun unreadable(ownDevice: Int?, reason: String, retryReceiptSent: Boolean) {}
+
+    /** How a reset of the session with one of our own devices ended. See [UnreadLedger]. */
+    fun selfSessionReset(outcome: com.wanderwildwood.kotozute.repository.SignalRepository.SelfReset) {}
+
     /** The account's key material has arrived, so its stored contact list can be read. */
     fun onKeysLearned() {}
 

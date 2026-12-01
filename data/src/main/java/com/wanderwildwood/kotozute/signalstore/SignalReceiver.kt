@@ -1,6 +1,7 @@
 package com.wanderwildwood.kotozute.signalstore
 
 import org.signal.core.models.ServiceId
+import com.wanderwildwood.kotozute.repository.SignalRepository.SelfReset
 import org.signal.libsignal.metadata.certificate.CertificateValidator
 import org.signal.libsignal.protocol.SignalProtocolAddress
 import org.whispersystems.signalservice.api.SignalSessionLock
@@ -139,7 +140,7 @@ internal class SignalReceiver(
         liveTargets = runCatching { keptCopies.targets() }
             .onFailure { Timber.w(it, "signal receive: could not read the kept copies; nothing waits this batch") }
             .getOrDefault(KeptCopies.Targets(mutableSetOf(), emptySet()))
-        pending().forEach { (id, envelope, serverDeliveredTimestamp, alreadyAsked) ->
+        pending().forEach { (id, envelope, serverDeliveredTimestamp, alreadyAsked, firstTry) ->
             // Left where it is, to be read by the next batch on the new connection. Signal
             // breaks the batch at exactly this point and lets the server redeliver the rest;
             // here the envelopes are already on disk, so leaving the row alone is the same
@@ -227,6 +228,14 @@ internal class SignalReceiver(
                             KeptCopies.landsAs(copy)?.let { liveTargets.wait += it }
                         }
                         recordFailure(id, why)
+                        // Split by whose it was, once per message. Not a processing failure:
+                        // that decrypted, and the sent-copy ledger has it.
+                        if (firstTry && lastUnprocessed == null && !why.startsWith("processing:")) {
+                            val own = lastFailureOwnDevice
+                            runCatching {
+                                events.unreadable(own, why.substringBefore(':'), own == null && askedForRetry)
+                            }.onFailure { Timber.w(it, "signal receive: could not count an unreadable message") }
+                        }
                         // So the next batch does not ask this person again for the same
                         // message, and the one after that, for a fortnight.
                         if (askedForRetry) markAsked(id)
@@ -493,13 +502,15 @@ internal class SignalReceiver(
         val id: Long,
         val envelope: Envelope,
         val deliveredAt: Long,
-        val alreadyAsked: Boolean
+        val alreadyAsked: Boolean,
+        /** Never failed before: what [UnreadLedger] counts, so a reopening is not counted again. */
+        val firstTry: Boolean
     )
 
     private fun pending(): List<Stored> = withStoreLock(db) {
         db.readableDatabase.rawQuery(
             // A kept copy is never decrypted again; [KeptCopies] has those.
-            "SELECT _id, serialized, server_delivered_timestamp, retry_requested FROM envelope " +
+            "SELECT _id, serialized, server_delivered_timestamp, retry_requested, failure IS NULL FROM envelope " +
                 "WHERE unprocessed IS NULL ORDER BY _id",
             null
         ).use { c ->
@@ -509,7 +520,8 @@ internal class SignalReceiver(
                         c.getLong(0),
                         Envelope.ADAPTER.decode(c.getBlob(1)),
                         c.getLong(2),
-                        c.getInt(3) != 0
+                        c.getInt(3) != 0,
+                        c.getInt(4) != 0
                     )
                 } else {
                     null
@@ -1062,6 +1074,9 @@ internal class SignalReceiver(
      */
     private var lastSelfRepairDevice: Int? = null
 
+    /** Which of our own devices the message that would not open came from; null for others. */
+    private var lastFailureOwnDevice: Int? = null
+
     /** Who a message that would not open was from, and where it belonged. */
     private data class Asked(val sender: String, val deviceId: Int, val groupId: ByteArray?)
 
@@ -1096,6 +1111,7 @@ internal class SignalReceiver(
         askedForRetry = false
         lastAskedAbout = null
         lastSelfRepairDevice = null
+        lastFailureOwnDevice = null
         lastUnprocessed = null
         lastHeld = null
         lastAppliedEarly = null
@@ -1286,6 +1302,7 @@ internal class SignalReceiver(
                 senderOf(envelope), envelope.sourceDeviceId,
                 accounts.credentials().aci
             )
+            lastFailureOwnDevice = ownDevice
             if (ownDevice != null) {
                 // ⚠ Noted, not done here. Upstream *enqueues* `AutomaticSessionResetJob`, and
                 // that job carries `DecryptionsDrainedConstraint` -- it does not run until the
@@ -2752,6 +2769,7 @@ internal class SignalReceiver(
         val now = System.currentTimeMillis()
         if (now < (nextSelfResetAt[deviceId] ?: 0L)) {
             Timber.i("signal session: a repair was already attempted for device %d recently", deviceId)
+            if (archive) selfResetEnded(SelfReset.NOT_DUE)
             return
         }
         // Held off for the full interval while the attempt is in flight, so a batch of
@@ -2782,12 +2800,18 @@ internal class SignalReceiver(
         // the nearest honest thing is to let a failure buy a short wait instead of a long one,
         // and let the next envelope try again.
         nextSelfResetAt[deviceId] = nextSelfResetAttempt(sent, now)
-        if (sent) owedSelfReset -= deviceId else owedSelfReset += deviceId
+        if (sent) owedSelfReset.remove(deviceId) else owedSelfReset.add(deviceId)
+        selfResetEnded(if (sent) SelfReset.SENT else SelfReset.FAILED)
         if (sent) {
             Timber.i("signal session: asked our own account for a fresh session")
         } else {
             Timber.w("signal session: could not ask for a fresh session; will try again shortly")
         }
+    }
+
+    private fun selfResetEnded(outcome: SelfReset) {
+        runCatching { events.selfSessionReset(outcome) }
+            .onFailure { Timber.w(it, "signal session: could not count a reset") }
     }
 
     /**

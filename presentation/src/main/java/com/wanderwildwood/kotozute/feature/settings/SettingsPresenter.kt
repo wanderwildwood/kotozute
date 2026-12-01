@@ -814,6 +814,15 @@ class SettingsPresenter @Inject constructor(
                 )
             }
             .orEmpty()
+        // The messages that would not decrypt, split by whose they were: our own other devices
+        // (answered with a session reset, never a retry receipt) or other people (answered with
+        // one). Which half the count is in decides what is wrong, and only this line can say.
+        val unread = conn.unread
+            ?.let { counts ->
+                SignalWording.unread(counts) { at -> DateUtils.getRelativeTimeSpanString(at).toString() }
+            }
+            ?.let { " · " + context.say(it) }
+            .orEmpty()
         // Which way group sends went: by sender key, one by one, or split. Shown once any group
         // send has been counted, so a test on a real group can be read off the phone.
         val routes = conn.groupRoutes
@@ -851,11 +860,11 @@ class SettingsPresenter @Inject constructor(
             // Before "offline", because it says whose fault the offline is. Only ever set by
             // Signal's own status check, never guessed from a failure here.
             !conn.signalConnected && conn.serviceOutage ->
-                due + idle + context.getString(R.string.settings_signal_status_outage) + received + stuck + who + copies + routes
+                due + idle + context.getString(R.string.settings_signal_status_outage) + received + stuck + unread + who + copies + routes
             !conn.signalConnected ->
-                due + idle + context.getString(R.string.settings_signal_status_direct_offline) + received + stuck + who + copies + routes
+                due + idle + context.getString(R.string.settings_signal_status_direct_offline) + received + stuck + unread + who + copies + routes
             else ->
-                due + idle + context.getString(R.string.settings_signal_status_direct_ok) + received + stuck + who + copies + routes
+                due + idle + context.getString(R.string.settings_signal_status_direct_ok) + received + stuck + unread + who + copies + routes
         }
     }
 

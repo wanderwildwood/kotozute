@@ -39,6 +39,8 @@ interface SignalRepository {
         val sentCopies: SentCopyCounts? = null,
         /** Which way this phone's group sends went. Diagnostic. */
         val groupRoutes: GroupRouteCounts? = null,
+        /** The messages that would not decrypt, split by whose they were. Diagnostic. */
+        val unread: UnreadCounts? = null,
         val enabled: Boolean,
         /** This phone's own connection to Signal is up. */
         val signalConnected: Boolean,
@@ -110,6 +112,53 @@ interface SignalRepository {
         /** When that was, or 0. */
         val lastAt: Long
     )
+
+    /** How the last reset of a session with one of our own devices ended. */
+    enum class SelfReset {
+        /** None yet. */
+        NONE,
+
+        /** Archived, and the null message that starts a fresh session went. */
+        SENT,
+
+        /** Archived; the null message waits, as one went within the hour. */
+        NOT_DUE,
+
+        /** Archived; the null message did not go, and is tried again. */
+        FAILED
+    }
+
+    /**
+     * The messages that would not decrypt, split into the account's own other devices and other
+     * people, with what was done about each. Counts, a device number, an exception's class and
+     * times only: never what a message said, nor who sent it.
+     */
+    data class UnreadCounts(
+        /** Kept envelopes from our own other devices. */
+        val ownKept: Int = 0,
+        /** Kept envelopes from anybody else, or from nobody this phone can name. */
+        val othersKept: Int = 0,
+        /** Failures from our own devices since this was first counted. */
+        val ownNew: Int = 0,
+        /** Failures from other people since this was first counted. */
+        val othersNew: Int = 0,
+        /** The device id of the last of our own devices to send one, or 0. */
+        val lastOwnDevice: Int = 0,
+        /** The exception's class for that one. */
+        val lastOwnReason: String = "",
+        val lastOwnAt: Long = 0L,
+        /** How the last reset of a session with one of our own devices ended. */
+        val reset: SelfReset = SelfReset.NONE,
+        val resetAt: Long = 0L,
+        /** Retry receipts sent to other people, and failures from them that were not asked about. */
+        val receiptsSent: Int = 0,
+        val receiptsNotSent: Int = 0,
+        /** The exception's class for the last failure from somebody else. */
+        val lastOtherReason: String = "",
+        val lastOtherAt: Long = 0L
+    ) {
+        val any: Boolean get() = ownKept + othersKept + ownNew + othersNew > 0
+    }
 
     /**
      * Which way this phone's group sends really went, counted after the library answered.

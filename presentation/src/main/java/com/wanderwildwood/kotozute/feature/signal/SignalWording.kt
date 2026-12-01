@@ -396,6 +396,71 @@ object SignalWording {
         return Words.Joined(listOf(parts, Words.Raw(" ("), last, Words.Raw(")")), "")
     }
 
+    /**
+     * The messages that would not decrypt, split by whose they were, for the Connection line:
+     * the account's own other devices (the last device, the exception's class, that no retry
+     * receipt goes to our own account, and how the last session reset ended) and other people
+     * (how many were asked to resend). Each half only when it has anything.
+     *
+     * @param ago when, said relative to now; `DateUtils` on a device.
+     */
+    fun unread(counts: SignalRepository.UnreadCounts, ago: (Long) -> String): Words? {
+        fun at(t: Long) = Words.Raw(if (t > 0L) ago(t) else "?")
+        val halves = mutableListOf<Words>()
+        if (counts.ownKept + counts.ownNew > 0) {
+            val details = mutableListOf<Words>()
+            if (counts.lastOwnDevice > 0) {
+                details += Words.Res(
+                    R.string.settings_signal_status_unread_own_last,
+                    listOf("${counts.lastOwnDevice}", Words.Raw(counts.lastOwnReason.ifBlank { "?" }), at(counts.lastOwnAt))
+                )
+                details += Words.Res(R.string.settings_signal_status_unread_no_receipt)
+            }
+            details += when (counts.reset) {
+                SignalRepository.SelfReset.NONE -> Words.Res(R.string.settings_signal_status_unread_reset_none)
+                SignalRepository.SelfReset.SENT ->
+                    Words.Res(R.string.settings_signal_status_unread_reset_sent, listOf(at(counts.resetAt)))
+                SignalRepository.SelfReset.NOT_DUE ->
+                    Words.Res(R.string.settings_signal_status_unread_reset_not_due, listOf(at(counts.resetAt)))
+                SignalRepository.SelfReset.FAILED ->
+                    Words.Res(R.string.settings_signal_status_unread_reset_failed, listOf(at(counts.resetAt)))
+            }
+            halves += Words.Joined(
+                listOf(
+                    Words.Res(R.string.settings_signal_status_unread_own, listOf("${counts.ownKept}", "${counts.ownNew}")),
+                    Words.Raw(" ("),
+                    Words.Joined(details, "; "),
+                    Words.Raw(")")
+                ),
+                ""
+            )
+        }
+        if (counts.othersKept + counts.othersNew > 0) {
+            val details = mutableListOf<Words>(
+                Words.Res(
+                    R.string.settings_signal_status_unread_receipts,
+                    listOf("${counts.receiptsSent}", "${counts.receiptsNotSent}")
+                )
+            )
+            if (counts.lastOtherReason.isNotBlank()) {
+                details += Words.Res(
+                    R.string.settings_signal_status_unread_others_last,
+                    listOf(Words.Raw(counts.lastOtherReason), at(counts.lastOtherAt))
+                )
+            }
+            halves += Words.Joined(
+                listOf(
+                    Words.Res(R.string.settings_signal_status_unread_others, listOf("${counts.othersKept}", "${counts.othersNew}")),
+                    Words.Raw(" ("),
+                    Words.Joined(details, "; "),
+                    Words.Raw(")")
+                ),
+                ""
+            )
+        }
+        return halves.takeIf { it.isNotEmpty() }?.let { Words.Joined(it, " · ") }
+    }
+
     /** The count in [id], or nothing when there are none. */
     private fun Int.counted(@StringRes id: Int): Words? =
         takeIf { it > 0 }?.let { Words.Res(id, listOf("$it")) }

@@ -33,6 +33,9 @@
         <item name="android:queryBackground">@color/bubbleDark</item>
         <item name="android:statusBarColor">@color/backgroundDark</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
+        <!-- As in the light theme: no selection band and no rule under the word being typed. -->
+        <item name="android:textColorHighlight">@color/backgroundDark</item>
+        <item name="android:candidatesTextStyleSpans">candidates</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
         <item name="android:textColorTertiary">@color/text_tertiary</item>
         <item name="android:windowBackground">@color/backgroundDark</item>
@@ -56,6 +59,9 @@
         <item name="android:scrollbarThumbVertical">@android:color/transparent</item>
         <item name="android:scrollbarThumbHorizontal">@android:color/transparent</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
+        <!-- As in the light theme: no selection band and no rule under the word being typed. -->
+        <item name="android:textColorHighlight">@color/backgroundDark</item>
+        <item name="android:candidatesTextStyleSpans">candidates</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
         <item name="android:textColorTertiary">@color/text_tertiary</item>
         <item name="android:windowBackground">@color/backgroundDark</item>

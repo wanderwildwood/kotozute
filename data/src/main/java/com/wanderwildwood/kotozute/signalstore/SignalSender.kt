@@ -1399,9 +1399,14 @@ internal class SignalSender(
     }
 
     fun sendNullMessage(recipient: ServiceId): Result = try {
+        // ⚠ Identified when it is to our own account. Upstream's `NullMessageSendJob` sends it
+        // to itself as a sync message (`sendSyncMessage`, `SealedSenderAccess.NONE`), as every
+        // message to the account's own devices goes; this asked for sealed access to our own
+        // profile instead, which is not how anything else reaches those devices.
+        val toSelf = recipient.toString() == runCatching { accounts.credentials().aci }.getOrNull()
         val result = sender.sendNullMessage(
             SignalServiceAddress(recipient),
-            sealedSender.accessFor(recipient.toString())
+            if (toSelf) null else sealedSender.accessFor(recipient.toString())
         )
         if (result.isSuccess) {
             Result.Sent(System.currentTimeMillis())

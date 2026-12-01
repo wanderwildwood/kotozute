@@ -332,6 +332,10 @@ internal class SignalReceiver(
             repairSelfSessionFor.clear()
             devices.distinct().forEach { repairSessionWithSelf(it) }
         }
+        // And a reset whose null message did not go, tried again without archiving a second
+        // time -- upstream's `NullMessageSendJob` retrying on its own, which used to happen
+        // here only because the failed envelopes were reopened and queued the whole reset again.
+        owedSelfReset.toList().forEach { repairSessionWithSelf(it, archive = false) }
 
         // A batch arriving is proof the socket is back, which is what was missing when a
         // resend first failed. The standing retry lives on the store and also runs from key
@@ -525,7 +529,7 @@ internal class SignalReceiver(
         db.writableDatabase.execSQL(
             "UPDATE envelope SET retry_requested = 1, retry_sender = ?, retry_device = ?, " +
                 "retry_group = ? WHERE _id = ?",
-            arrayOf<Any?>(asked?.sender, asked?.deviceId ?: 0, asked?.groupId, id)
+            arrayOf<Any?>(asked?.sender, asked?.deviceId ?: lastSelfRepairDevice ?: 0, asked?.groupId, id)
         )
     }
 
@@ -1050,6 +1054,14 @@ internal class SignalReceiver(
      */
     private var lastAskedAbout: Asked? = null
 
+    /**
+     * Which of our own devices a message that would not open came from, when [askedForRetry]
+     * means "its session was queued for repair" rather than "the sender was asked". Kept in
+     * the row's `retry_device` with no `retry_sender`, so the row is never announced as a
+     * missed message and is never repaired again.
+     */
+    private var lastSelfRepairDevice: Int? = null
+
     /** Who a message that would not open was from, and where it belonged. */
     private data class Asked(val sender: String, val deviceId: Int, val groupId: ByteArray?)
 
@@ -1083,6 +1095,7 @@ internal class SignalReceiver(
         lastFailure = null
         askedForRetry = false
         lastAskedAbout = null
+        lastSelfRepairDevice = null
         lastUnprocessed = null
         lastHeld = null
         lastAppliedEarly = null
@@ -1257,7 +1270,23 @@ internal class SignalReceiver(
             //
             // Upstream repairs it rather than asking: `AutomaticSessionResetJob`, which
             // MessageDecryptor enqueues on exactly this branch (`if (sender.isSelf)`).
-            if (senderOf(envelope) == accounts.credentials().aci) {
+            //
+            // ⚠ Who sent it is read from the **exception**, then the envelope -- upstream's order
+            // (`buildResultForDecryptionError`: `protocolException.sender`,
+            // `protocolException.senderDevice`). This read the envelope alone, and a sealed-sender
+            // envelope has no source there at all: one of our own devices writing sealed fell
+            // through to [askForItAgain], which refuses our own account, so nothing was asked
+            // *and* nothing was repaired -- the session stayed broken for good.
+            val protocolFailure = generateSequence(t) { it.cause }
+                .take(CAUSE_DEPTH)
+                .filterIsInstance<org.signal.libsignal.metadata.ProtocolException>()
+                .firstOrNull()
+            val ownDevice = ownDeviceOf(
+                protocolFailure?.sender, protocolFailure?.senderDevice,
+                senderOf(envelope), envelope.sourceDeviceId,
+                accounts.credentials().aci
+            )
+            if (ownDevice != null) {
                 // ⚠ Noted, not done here. Upstream *enqueues* `AutomaticSessionResetJob`, and
                 // that job carries `DecryptionsDrainedConstraint` -- it does not run until the
                 // queue is empty. Doing it inline meant archiving the session while the rest of
@@ -1265,7 +1294,21 @@ internal class SignalReceiver(
                 // decrypted; and the archive was not rate-limited at all, so every failing
                 // envelope from our own device archived it again on the way past. Only the null
                 // message was ever throttled.
-                envelope.sourceDeviceId?.let { repairSelfSessionFor += it }
+                //
+                // ⚠ And once per envelope, as the receipt to anybody else is. Upstream resets on
+                // an envelope's one and only failure, because it then drops the envelope. This
+                // one is kept and opened again on every drain for a fortnight, and each failure
+                // used to queue the reset again: the session with that device was archived on
+                // every drain, and every later send to our own devices built yet another new
+                // one from their prekeys -- a session repaired an hour ago thrown away again.
+                // The row is marked like an asked one (no sender, so no note is ever written
+                // for it -- see [announceGivenUpEnvelopes]), and a null message that did not
+                // go is retried from [owedSelfReset] rather than by reopening old envelopes.
+                if (!alreadyAsked) {
+                    repairSelfSessionFor += ownDevice
+                    askedForRetry = true
+                    lastSelfRepairDevice = ownDevice
+                }
             } else if (!alreadyAsked) {
                 askedForRetry = askForItAgain(envelope, t)
             }
@@ -2695,14 +2738,16 @@ internal class SignalReceiver(
      * rather than on disk: a restart is itself a reason to try again, and the alternative is a
      * write on a path that runs while decryption is already failing.
      */
-    private fun repairSessionWithSelf(deviceId: Int) {
+    private fun repairSessionWithSelf(deviceId: Int, archive: Boolean = true) {
         val self = accounts.credentials().aci ?: return
         if (deviceId == accounts.credentials().deviceId) return
 
-        runCatching {
-            protocol.aci().archiveSession(SignalProtocolAddress(self, deviceId))
-            Timber.w("signal session: our own device %d's session would not open; archived it", deviceId)
-        }.onFailure { Timber.w(it, "signal session: could not archive our own device's session") }
+        if (archive) {
+            runCatching {
+                protocol.aci().archiveSession(SignalProtocolAddress(self, deviceId))
+                Timber.w("signal session: our own device %d's session would not open; archived it", deviceId)
+            }.onFailure { Timber.w(it, "signal session: could not archive our own device's session") }
+        }
 
         val now = System.currentTimeMillis()
         if (now < (nextSelfResetAt[deviceId] ?: 0L)) {
@@ -2737,6 +2782,7 @@ internal class SignalReceiver(
         // the nearest honest thing is to let a failure buy a short wait instead of a long one,
         // and let the next envelope try again.
         nextSelfResetAt[deviceId] = nextSelfResetAttempt(sent, now)
+        if (sent) owedSelfReset -= deviceId else owedSelfReset += deviceId
         if (sent) {
             Timber.i("signal session: asked our own account for a fresh session")
         } else {
@@ -3271,6 +3317,34 @@ internal class SignalReceiver(
          * job queue, the end of the drain is where it goes.
          */
         private val repairSelfSessionFor = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
+
+        /**
+         * Our own devices whose session was reset and whose null message did not go. Tried again
+         * at the end of each drain, at [nextSelfResetAttempt]'s pace, until one goes. In memory
+         * only, like [nextSelfResetAt]: the next failing envelope after a restart starts over.
+         */
+        private val owedSelfReset = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
+
+        /**
+         * Which of **our own** devices sent a message that would not open, or null when it was
+         * somebody else (or nobody can tell).
+         *
+         * The sender as the protocol exception names it first, then as the envelope does --
+         * upstream's order, because a sealed-sender envelope carries no source and the
+         * exception is the only place the sender is written. Pure, for the tests.
+         */
+        internal fun ownDeviceOf(
+            failureSender: String?,
+            failureDevice: Int?,
+            envelopeSender: String?,
+            envelopeDevice: Int?,
+            selfAci: String?
+        ): Int? {
+            if (selfAci.isNullOrBlank()) return null
+            val sender = knownSender(failureSender) ?: envelopeSender ?: return null
+            if (sender != selfAci) return null
+            return failureDevice?.takeIf { it > 0 } ?: envelopeDevice?.takeIf { it > 0 }
+        }
 
         /**
          * How many messages one person may fail to send us before this phone stops asking.

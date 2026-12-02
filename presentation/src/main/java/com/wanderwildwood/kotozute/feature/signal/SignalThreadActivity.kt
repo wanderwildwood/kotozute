@@ -1966,7 +1966,9 @@ class SignalThreadActivity : QkThemedActivity() {
 
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
         menuInflater.inflate(R.menu.signal_thread, menu)
-        return true
+        // Through the base class, as every other screen does: that is what colors the bar's
+        // icons for the theme. Without it the white Reply and Delete icons sat white on white.
+        return super.onCreateOptionsMenu(menu)
     }
 
     override fun onPrepareOptionsMenu(menu: Menu?): Boolean {

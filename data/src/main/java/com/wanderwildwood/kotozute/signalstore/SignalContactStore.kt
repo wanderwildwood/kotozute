@@ -1066,13 +1066,24 @@ internal class SignalContactStore(
      * has a hole -- what is already on the surviving row is what conversations have been using,
      * so it wins. Then the other goes, in the same transaction: a half-done merge is two rows
      * that now disagree.
+     *
+     * ⚠ The absorbed row gives up its account ids **before** the kept row takes them. `aci` and
+     * `pni` are UNIQUE, so copying them across while the absorbed row still held them failed
+     * as a constraint on exactly the case this exists for -- one row by account id, the other
+     * by phone-number identity -- and every contact fetch and number lookup that met such a
+     * pair stopped with "Signal would not answer". Signal deletes the absorbed row first for
+     * the same reason (`RecipientTable.merge`).
      */
     private fun absorb(database: net.zetetic.database.sqlcipher.SQLiteDatabase, keep: Long, absorb: Long) {
+        val (absorbedAci, absorbedPni) = database.rawQuery(
+            "SELECT aci, pni FROM recipient WHERE _id = ?", arrayOf(absorb.toString())
+        ).use { c -> if (c.moveToFirst()) c.getString(0) to c.getString(1) else null to null }
+        database.execSQL("UPDATE recipient SET aci = NULL, pni = NULL WHERE _id = ?", arrayOf<Any?>(absorb))
         database.execSQL(
             """
             UPDATE recipient SET
-              aci = COALESCE(aci, (SELECT aci FROM recipient WHERE _id = ?)),
-              pni = COALESCE(pni, (SELECT pni FROM recipient WHERE _id = ?)),
+              aci = COALESCE(aci, ?),
+              pni = COALESCE(pni, ?),
               e164 = COALESCE(e164, (SELECT e164 FROM recipient WHERE _id = ?)),
               name = COALESCE(name, (SELECT name FROM recipient WHERE _id = ?)),
               profile_name = COALESCE(profile_name, (SELECT profile_name FROM recipient WHERE _id = ?)),
@@ -1082,9 +1093,9 @@ internal class SignalContactStore(
               note = COALESCE(note, (SELECT note FROM recipient WHERE _id = ?))
             WHERE _id = ?
             """.trimIndent(),
-            arrayOf<Any?>(absorb, absorb, absorb, absorb, absorb, absorb, absorb, absorb, absorb, keep)
+            arrayOf<Any?>(absorbedAci, absorbedPni, absorb, absorb, absorb, absorb, absorb, absorb, absorb, keep)
         )
-        remapDependents(database, keep = keep, absorb = absorb)
+        remapDependents(database, keep = keep, absorbedAci = absorbedAci, absorbedPni = absorbedPni)
         database.execSQL("DELETE FROM recipient WHERE _id = ?", arrayOf<Any?>(absorb))
     }
 
@@ -1110,17 +1121,12 @@ internal class SignalContactStore(
     private fun remapDependents(
         database: net.zetetic.database.sqlcipher.SQLiteDatabase,
         keep: Long,
-        absorb: Long
+        absorbedAci: String?,
+        absorbedPni: String?
     ) {
         val canonical = database.rawQuery(
             "SELECT COALESCE(aci, pni) FROM recipient WHERE _id = ?", arrayOf(keep.toString())
         ).use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: return
-
-        val (absorbedAci, absorbedPni) = database.rawQuery(
-            "SELECT aci, pni FROM recipient WHERE _id = ?", arrayOf(absorb.toString())
-        ).use { c ->
-            if (c.moveToFirst()) c.getString(0) to c.getString(1) else null to null
-        }
 
         idsToRemap(canonical, absorbedAci, absorbedPni).forEach { was ->
             database.execSQL(

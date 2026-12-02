@@ -1185,13 +1185,19 @@ internal class SignalReceiver(
             return null
         }
 
+        // The identity the envelope was sent to, for the address and the store alike. A person
+        // who found this account by its number writes to the PNI until they are accepted, and
+        // libsignal checks both ends' addresses as part of every message's MAC: with the ACI
+        // as our address those first messages failed as "MAC verification failed" and were
+        // dropped. Signal passes `destination` too (MessageDecryptor, "Fix call requests to
+        // a PNI").
+        val toPni = pni != null && destination == pni
         val cipher = SignalServiceCipher(
-            SignalServiceAddress(aci, credentials.e164),
+            SignalServiceAddress(if (toPni) pni!! else aci, credentials.e164),
             credentials.deviceId,
-            // The ACI store. A PNI-addressed envelope needs the PNI store instead, and using
-            // the wrong one does not fail cleanly -- it fails as a decryption error, which
-            // looks like a corrupt message.
-            if (addressedToPni(envelope)) protocol.pni() else protocol.aci(),
+            // The matching store. Using the wrong one does not fail cleanly -- it fails as a
+            // decryption error, which looks like a corrupt message.
+            if (toPni) protocol.pni() else protocol.aci(),
             sessionLock,
             certificateValidator
         )

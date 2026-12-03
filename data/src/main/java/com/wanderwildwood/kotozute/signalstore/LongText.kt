@@ -20,6 +20,7 @@ import org.json.JSONArray
 internal object LongText {
 
     const val CONTENT_TYPE = "text/x-signal-plain"
+    private const val SUBTYPE = "x-signal-plain"
 
     /** Upstream's ceiling for a whole message, long text included (`MAX_TOTAL_BODY_SIZE_BYTES`). */
     const val MAX_BYTES = 64 * 1024
@@ -34,7 +35,10 @@ internal object LongText {
      * @return the message with its whole text, or null when there is nothing to fold.
      */
     fun fold(body: String, attachmentsJson: String, read: (String) -> ByteArray?): Folded? {
-        if (attachmentsJson.isBlank() || !attachmentsJson.contains(CONTENT_TYPE, ignoreCase = true)) return null
+        // A cheap look before parsing, without the slash: Android's org.json writes "/" as "\/",
+        // so the stored list says text\/x-signal-plain and never matched the whole type, and no
+        // long message was ever put back together on a phone (the JVM's tests wrote it plain).
+        if (attachmentsJson.isBlank() || !attachmentsJson.contains(SUBTYPE, ignoreCase = true)) return null
         val entries = runCatching { JSONArray(attachmentsJson) }.getOrNull() ?: return null
         var text: String? = null
         val kept = JSONArray()

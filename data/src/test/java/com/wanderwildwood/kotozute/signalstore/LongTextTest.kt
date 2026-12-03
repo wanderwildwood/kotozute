@@ -24,6 +24,16 @@ class LongTextTest {
     }
 
     @Test
+    fun `the list as Android writes it, with the slash escaped, is folded too`() {
+        // What the phone stores: org.json on Android writes "/" as "\/". The JVM's org.json
+        // here does not, so the escaped form is written out by hand.
+        val json = """[{"id":"t1","type":"text\/x-signal-plain","filename":"","size":2498,"pending":false}]"""
+        val folded = LongText.fold(cut, json) { if (it == "t1") whole.toByteArray() else null }!!
+        assertEquals(whole, folded.body)
+        assertEquals("", folded.attachmentsJson)
+    }
+
+    @Test
     fun `a picture sent with a long text stays`() {
         val json = JSONArray().put(entry("p1", "image/jpeg")).put(entry("t1", LongText.CONTENT_TYPE)).toString()
         val folded = LongText.fold(cut, json) { whole.toByteArray() }!!

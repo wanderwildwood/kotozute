@@ -422,15 +422,25 @@ class SignalThreadActivity : QkThemedActivity() {
         // rather than being skipped.
         binding.recyclerView.turnsAPageOnSwipe()
 
+        // Measurement only: see [ThreadTimings]. Durations and a count, never content.
+        var openedAt = android.os.SystemClock.elapsedRealtime()
         val results = signalRepo.getMessages(threadKey)
         messages = results
         results.addChangeListener { data, _ ->
+            val passStart = android.os.SystemClock.elapsedRealtime()
             adapter.submit(data)
             showPinned(data)
             refreshIdentityNotice()
             binding.empty.setVisible(data.isEmpty())
             if (data.isNotEmpty()) binding.recyclerView.scrollToPosition(data.size - 1)
             markRead(data)
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (openedAt != 0L) {
+                ThreadTimings.report(ThreadTimings.Step.OPEN, now - openedAt, data.size)
+                openedAt = 0L
+            } else {
+                ThreadTimings.report(ThreadTimings.Step.CHANGE, now - passStart, data.size)
+            }
         }
         adapter.submit(results)
         showPinned(results)
@@ -676,8 +686,17 @@ class SignalThreadActivity : QkThemedActivity() {
     private fun redrawChangedStatuses() {
         val results = messages ?: return
         if (isFinishing || !results.isValid) return
+        // ⚠ On a thread with async queries Realm runs them synchronously inside `refresh`, and
+        // calls the change listener from inside it too, so this is the whole conversation
+        // queried and redrawn on the main thread. Timed, so a phone can say what it costs.
+        val catchUpStart = android.os.SystemClock.elapsedRealtime()
         runCatching { io.realm.Realm.getDefaultInstance().use { if (!it.isInTransaction) it.refresh() } }
             .onFailure { Timber.w(it, "signal thread: could not catch up with a settled send") }
+        ThreadTimings.report(
+            ThreadTimings.Step.CATCH_UP,
+            android.os.SystemClock.elapsedRealtime() - catchUpStart,
+            if (results.isValid) results.size else 0
+        )
         if (!results.isValid) return
         var redrawn = false
         val rv = binding.recyclerView
@@ -695,6 +714,29 @@ class SignalThreadActivity : QkThemedActivity() {
         // A message that has just been refused is what the safety-number notice counts.
         if (redrawn) refreshIdentityNotice()
     }
+
+    /**
+     * The thread's live results, once they have loaded, to ask questions of.
+     *
+     * ⚠ Ask them with a query, never by walking them. Walking a `RealmResults` builds an
+     * object for every message and reads it across JNI, on the main thread: in a conversation
+     * of a couple of thousand messages that is thousands of objects for one answer, and the
+     * answers below are asked on every change and for every reply row drawn. Reported on the
+     * forum as a long conversation turning slow again. Upstream answers the same questions
+     * from the database too (`MessageTable`), never from the list on screen.
+     */
+    private fun loadedMessages(): io.realm.RealmResults<SignalMessage>? =
+        messages?.takeIf { it.isValid && it.isLoaded }
+
+    /** The message in this thread sent at [date], as a quote or a reply names it; or null. */
+    private fun messageSentAt(date: Long): SignalMessage? =
+        loadedMessages()?.where()?.equalTo("date", date)?.findFirst()
+
+    /** Our own messages here that did not go. */
+    private fun failedSends(): io.realm.RealmQuery<SignalMessage>? =
+        loadedMessages()?.where()
+            ?.equalTo("outgoing", true)
+            ?.equalTo("sendState", com.wanderwildwood.kotozute.model.SignalMessage.SEND_FAILED)
 
     private fun markRead(data: List<SignalMessage>) {
         val results = data as? io.realm.RealmResults<SignalMessage>
@@ -1347,7 +1389,7 @@ class SignalThreadActivity : QkThemedActivity() {
     private var replyingTo = 0L
 
     private fun startReply(sentAt: Long) {
-        val original = messages?.firstOrNull { it.date == sentAt } ?: return
+        val original = messageSentAt(sentAt) ?: return
         val (who, snippet) = quoteParts(original)
         replyingTo = sentAt
         binding.replying.text = getString(R.string.signal_replying, who, snippet)
@@ -2193,10 +2235,8 @@ class SignalThreadActivity : QkThemedActivity() {
      * for when it shows is [IdentityNotice.shows].
      */
     private fun refreshIdentityNotice() {
-        val data = messages ?: return
-        val waiting = data.count {
-            it.outgoing && it.sendState == com.wanderwildwood.kotozute.model.SignalMessage.SEND_FAILED
-        }
+        if (messages == null) return
+        val waiting = failedSends()?.count()?.toInt() ?: 0
         val direct = threadKey.startsWith("direct:")
         if (!direct || waiting == 0) {
             binding.identityNotice.setVisible(false)
@@ -2244,12 +2284,8 @@ class SignalThreadActivity : QkThemedActivity() {
      * the retry negotiates a fresh one.
      */
     private fun acceptAndRetry() {
-        val data = messages ?: return
-        val ids = IdentityNotice.retryOrder(
-            data.filter {
-                it.outgoing && it.sendState == com.wanderwildwood.kotozute.model.SignalMessage.SEND_FAILED
-            }.map { it.id to it.date }
-        )
+        val failed = failedSends()?.findAll() ?: return
+        val ids = IdentityNotice.retryOrder(failed.map { it.id to it.date })
         binding.identityAccept.isEnabled = false
         thread(isDaemon = true) {
             val outcome = IdentityNotice.acceptAndRetry(
@@ -3361,7 +3397,7 @@ class SignalThreadActivity : QkThemedActivity() {
                 b.quote.setVisible(false)
                 return
             }
-            val original = messages?.firstOrNull { it.date == m.quoteTs }
+            val original = messageSentAt(m.quoteTs)
             b.quote.text = when {
                 original == null -> getString(R.string.signal_quote_missing)
                 else -> quoteParts(original).let { (who, snippet) ->

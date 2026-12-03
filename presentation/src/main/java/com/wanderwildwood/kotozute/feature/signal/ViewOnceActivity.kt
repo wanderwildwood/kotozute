@@ -3,7 +3,6 @@ package com.wanderwildwood.kotozute.feature.signal
 import com.wanderwildwood.kotozute.common.DarkBar
 import android.content.Context
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.media.MediaPlayer
 import android.view.Gravity
@@ -91,7 +90,13 @@ class ViewOnceActivity : AppCompatActivity() {
             showVideo(frame, media.bytes)
             return
         }
-        val bitmap = runCatching { BitmapFactory.decodeByteArray(media.bytes, 0, media.bytes.size) }.getOrNull()
+        // Bounded like every other picture here: a view-once picture comes from someone else,
+        // and one whose header claims tens of thousands of pixels a side decoded unbounded
+        // asks for more memory than this phone has. Upstream blocks such images outright
+        // (Signal 2649478c08, ImageSizeLimit); sampling them down shows them instead.
+        val bitmap = runCatching {
+            SignalAttachment.decodeBounded(media.bytes, SignalAttachment.MAX_IMAGE_EDGE)
+        }.getOrNull()
         if (bitmap == null) {
             frame.addView(TextView(this).apply {
                 setText(R.string.signal_view_once_unshowable)

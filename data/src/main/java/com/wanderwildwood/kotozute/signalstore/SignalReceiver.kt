@@ -3226,7 +3226,15 @@ internal class SignalReceiver(
             array.put(entry)
         }
         for (i in 0 until cards.length()) array.put(cards.get(i))
-        return message.copy(attachmentsJson = array.toString())
+        val json = array.toString()
+        // A message over 2048 bytes arrives cut, with its whole text as a text attachment.
+        // See LongText: the whole text is the message, the file is not something to show.
+        val folded = LongText.fold(message.body, json) { attachments.read(it) }
+        if (folded != null) {
+            folded.usedIds.forEach { attachments.forget(it) }
+            return message.copy(body = folded.body, attachmentsJson = folded.attachmentsJson)
+        }
+        return message.copy(attachmentsJson = json)
     }
 
     /**

@@ -24,6 +24,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.concurrent.thread
 import com.wanderwildwood.kotozute.signalstore.AppliedStorageState
+import com.wanderwildwood.kotozute.signalstore.LongText
 import com.wanderwildwood.kotozute.signalstore.SendTimings
 import com.wanderwildwood.kotozute.signalstore.ServiceOutage
 import com.wanderwildwood.kotozute.signalstore.SignalKeyTransparency
@@ -794,14 +795,26 @@ class SignalRepositoryImpl @Inject constructor(
         }
 
         if (rewritten.isNotEmpty()) {
+            val spent = mutableListOf<String>()
             Realm.getDefaultInstance().use { realm ->
                 realm.executeTransaction { r ->
                     rewritten.forEach { (id, json) ->
-                        r.where(SignalMessage::class.java).equalTo("id", id).findFirst()
-                            ?.attachments = json
+                        val row = r.where(SignalMessage::class.java).equalTo("id", id).findFirst()
+                            ?: return@forEach
+                        // A long message's text that only arrived now becomes its body, as it
+                        // would have on the first try (see LongText).
+                        val folded = LongText.fold(row.body, json) { signalStore.readAttachment(it) }
+                        if (folded != null) {
+                            row.body = folded.body
+                            row.attachments = folded.attachmentsJson
+                            spent += folded.usedIds
+                        } else {
+                            row.attachments = json
+                        }
                     }
                 }
             }
+            if (spent.isNotEmpty()) signalStore.forgetAttachments(spent)
         }
         if (arrived > 0 || abandoned > 0) {
             Timber.i(

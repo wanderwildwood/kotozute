@@ -14,9 +14,9 @@ package com.wanderwildwood.kotozute.signalstore
  * Public only because the application class that sets it lives in another module; nothing
  * else has any business writing it.
  *
- * Its first reader was the keepalive sender in [SignalSocketHealthMonitor], which went when
- * Signal removed manual keepalives (upstream 37f8b149dd). Its reader now is the limit on
- * storage reads nobody asked for, which upstream also decides on
+ * Its readers are the keepalive sender's cadence in [SignalSocketHealthMonitor] (gone with
+ * upstream 37f8b149dd, back with its revert 7f96425b7c) and the limit on storage reads nobody
+ * asked for, which upstream also decides on
  * `AppForegroundObserver.isForegrounded()`: see
  * [com.wanderwildwood.kotozute.repository.BackgroundStorageSync].
  */

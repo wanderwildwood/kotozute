@@ -117,7 +117,7 @@ internal class SignalConnection(
 
     private val authenticatedLazy = lazy {
         val timer = AlarmSleepTimer(context)
-        val monitor = SignalSocketHealthMonitor(onRejected, onPrimaryIdle, onConnecting)
+        val monitor = SignalSocketHealthMonitor(timer, onRejected, onPrimaryIdle, onConnecting)
         SignalWebSocket.AuthenticatedWebSocket(
             { LibSignalChatConnection("normal", network, credentials, ALLOW_STORIES, monitor) },
             { true },
@@ -129,7 +129,9 @@ internal class SignalConnection(
 
     private val unauthenticatedLazy = lazy {
         val timer = AlarmSleepTimer(context)
-        val monitor = SignalSocketHealthMonitor(onRejected)
+        // No keepalive sender on this one: see [SignalSocketHealthMonitor.sendKeepAlives].
+        // Upstream passes false here and true for the authenticated socket.
+        val monitor = SignalSocketHealthMonitor(timer, onRejected, sendKeepAlives = false)
         SignalWebSocket.UnauthenticatedWebSocket(
             { LibSignalChatConnection("unidentified", network, null, ALLOW_STORIES, monitor) },
             { true },

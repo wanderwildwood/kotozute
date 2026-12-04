@@ -104,6 +104,13 @@ The six that differ:
    routing itself is ours and new, in `network/.../config/SocksProxy.kt`, with its test
    `SocksRoutingTest.kt` beside upstream's.
 
+3. **Keepalives on the authenticated socket are back** (2026-12-04): upstream's own commit
+   `7f96425b7c` ("Revert removal of keep alive sends for auth socket", 2026-12-03) applied
+   as-is to five files — `api/websocket/HealthMonitor.kt`, `api/websocket/SignalWebSocket.kt`,
+   `internal/websocket/LibSignalChatConnection.kt`, `internal/websocket/OkHttpWebSocketConnection.java`,
+   `internal/websocket/WebSocketConnection.kt`, and its tests in `LibSignalChatConnectionTest.kt`. It undoes `37f8b149dd`, which `90a6ddce46` carries.
+   Re-vendoring at a commit after `7f96425b7c` makes these five identical to upstream again.
+
 One upstream file is **not copied**: `libsignal-service/src/test/resources/ias.jks`. It is a
 keystore, no source in these modules refers to it, and this repository's `.gitignore` refuses
 `*.jks` outright. Upstream has 686 files under the five modules' `src/`; 685 are here.

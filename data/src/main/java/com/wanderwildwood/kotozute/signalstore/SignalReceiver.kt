@@ -440,11 +440,11 @@ internal class SignalReceiver(
      * nothing, and on a phone that is battery spent to learn that nothing happened. It is
      * Signal's own number: `IncomingMessageObserver.websocketReadTimeout` is one minute.
      *
-     * ⚠ What notices a dead socket is now libsignal's chat connection alone. The keepalive
-     * sender in [SignalSocketHealthMonitor] used to do it on its own alarm-backed schedule,
-     * and it went when Signal removed manual keepalives (upstream 37f8b149dd). This timeout is
-     * a thread wait, not an alarm, so it does not wake a dozing phone; nothing in this app
-     * does that on a schedule for the socket any more.
+     * ⚠ What notices a dead socket is the keepalive sender in [SignalSocketHealthMonitor],
+     * on its own alarm-backed schedule, not this timeout. It went for a while when Signal
+     * removed manual keepalives (upstream 37f8b149dd) and came back when Signal reverted that
+     * (7f96425b7c). This timeout is a thread wait, not an alarm, so it does not wake a dozing
+     * phone.
      *
      * @param onBatch called after each batch is stored, with what was filed.
      */

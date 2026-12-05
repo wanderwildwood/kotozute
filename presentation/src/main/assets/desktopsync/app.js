@@ -2723,7 +2723,20 @@ const lightboxEl = document.getElementById('lightbox');
 const lbImgEl = document.getElementById('lbImg');
 const lbOpenEl = document.getElementById('lbOpen');
 
+// Scale the picture to fill the window (minus the 40px padding), keeping its
+// shape, up as well as down. Small pictures come out soft, but big enough to see.
+function fitLightbox() {
+  const w = lbImgEl.naturalWidth, h = lbImgEl.naturalHeight;
+  if (!w || !h || lightboxEl.hidden) return;
+  const scale = Math.min((window.innerWidth - 80) / w, (window.innerHeight - 80) / h);
+  lbImgEl.style.width = Math.max(1, Math.floor(w * scale)) + 'px';
+  lbImgEl.style.height = Math.max(1, Math.floor(h * scale)) + 'px';
+}
+lbImgEl.addEventListener('load', fitLightbox);
+window.addEventListener('resize', fitLightbox);
+
 function openLightbox(src, alt) {
+  lbImgEl.style.width = lbImgEl.style.height = '';
   lbImgEl.src = src;
   lbImgEl.alt = alt || '';
   lbOpenEl.href = src;

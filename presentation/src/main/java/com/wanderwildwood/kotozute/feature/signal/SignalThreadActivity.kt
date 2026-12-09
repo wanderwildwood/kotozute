@@ -125,6 +125,8 @@ class SignalThreadActivity : QkThemedActivity() {
         }
     private var pendingName: String? = null
 
+    private val attachRail by lazy { SignalAttachRail(this, binding.attach, binding.toolbar) }
+
     /**
      * Pictures and files, several at once: upstream sends up to 32 in one message, drawn as an
      * album. The first is attached as one always was; the rest ride with it.
@@ -589,32 +591,30 @@ class SignalThreadActivity : QkThemedActivity() {
         // offers that this rail can send.
         // And where you are, from Whereabouts, when it is installed to ask.
         binding.attach.setOnClickListener {
-            val whereabouts = Whereabouts.isAvailable(this)
             // 12-09 (forum #268): pictures have their own row, asked for as pictures and videos the way an
             // SMS's gallery button asks, so Cabinet opens on the camera's folder, newest first; asking for any
             // file opened its file browser in name order, with this morning's photo at the far end.
-            val items = listOfNotNull(
-                getString(R.string.signal_attach_picture),
-                getString(R.string.signal_attach_file),
-                getString(R.string.signal_attach_gif),
-                getString(R.string.signal_attach_view_once),
-                getString(R.string.signal_attach_contact),
-                getString(R.string.signal_poll_new),
-                getString(R.string.whereabouts_send).takeIf { whereabouts },
-            )
-            einkDialog()
-                .setItems(items.toTypedArray()) { _, which ->
-                    when (which) {
-                        0 -> FilePicker.askOnce(this, prefs) { picker.launch("image/*,video/*" to true) }
-                        1 -> FilePicker.askOnce(this, prefs) { picker.launch("*/*" to true) }
-                        2 -> gifPicker.launch(Unit)
-                        3 -> FilePicker.askOnce(this, prefs) { viewOncePicker.launch("image/*" to false) }
-                        4 -> contactPicker.launch(null)
-                        5 -> askForPoll()
-                        else -> askWhereabouts.launch(Unit)
-                    }
-                }
-                .show()
+            // Drawn as the SMS chat draws its choices (SignalAttachRail), decided the same day.
+            // Top to bottom; Picture or video sits nearest the + button.
+            attachRail.show(listOfNotNull(
+                SignalAttachRail.Row(R.drawable.ic_place_black_24dp, R.string.whereabouts_send) {
+                    askWhereabouts.launch(Unit)
+                }.takeIf { Whereabouts.isAvailable(this) },
+                SignalAttachRail.Row(R.drawable.ic_poll_black_24dp, R.string.signal_poll_new) { askForPoll() },
+                SignalAttachRail.Row(R.drawable.ic_person_black_24dp, R.string.signal_attach_contact) {
+                    contactPicker.launch(null)
+                },
+                SignalAttachRail.Row(R.drawable.ic_av_timer_black_24dp, R.string.signal_attach_view_once) {
+                    FilePicker.askOnce(this, prefs) { viewOncePicker.launch("image/*" to false) }
+                },
+                SignalAttachRail.Row(R.drawable.ic_gif_black_24dp, R.string.signal_attach_gif) { gifPicker.launch(Unit) },
+                SignalAttachRail.Row(R.drawable.ic_attachment_black_24dp, R.string.signal_attach_file) {
+                    FilePicker.askOnce(this, prefs) { picker.launch("*/*" to true) }
+                },
+                SignalAttachRail.Row(R.drawable.ic_insert_photo_black_24dp, R.string.signal_attach_picture) {
+                    FilePicker.askOnce(this, prefs) { picker.launch("image/*,video/*" to true) }
+                },
+            ))
         }
 
         binding.record.setOnClickListener {
@@ -2877,6 +2877,7 @@ class SignalThreadActivity : QkThemedActivity() {
     }
 
     override fun onPause() {
+        attachRail.dismiss()
         if (visibleThreadKey == threadKey) visibleThreadKey = null
         signalRepo.stoppedComposing(threadKey)
         // ⚠ The microphone does not close itself. The recorder is a process-wide singleton,
@@ -2903,6 +2904,10 @@ class SignalThreadActivity : QkThemedActivity() {
     }
 
     override fun onBackPressed() {
+        if (attachRail.isShowing) {
+            attachRail.dismiss()
+            return
+        }
         if (chosen.isNotEmpty()) {
             clearChosen()
             return

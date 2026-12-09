@@ -590,7 +590,11 @@ class SignalThreadActivity : QkThemedActivity() {
         // And where you are, from Whereabouts, when it is installed to ask.
         binding.attach.setOnClickListener {
             val whereabouts = Whereabouts.isAvailable(this)
+            // 12-09 (forum #268): pictures have their own row, asked for as pictures and videos the way an
+            // SMS's gallery button asks, so Cabinet opens on the camera's folder, newest first; asking for any
+            // file opened its file browser in name order, with this morning's photo at the far end.
             val items = listOfNotNull(
+                getString(R.string.signal_attach_picture),
                 getString(R.string.signal_attach_file),
                 getString(R.string.signal_attach_gif),
                 getString(R.string.signal_attach_view_once),
@@ -601,11 +605,12 @@ class SignalThreadActivity : QkThemedActivity() {
             einkDialog()
                 .setItems(items.toTypedArray()) { _, which ->
                     when (which) {
-                        0 -> FilePicker.askOnce(this, prefs) { picker.launch("*/*" to true) }
-                        1 -> gifPicker.launch(Unit)
-                        2 -> FilePicker.askOnce(this, prefs) { viewOncePicker.launch("image/*" to false) }
-                        3 -> contactPicker.launch(null)
-                        4 -> askForPoll()
+                        0 -> FilePicker.askOnce(this, prefs) { picker.launch("image/*,video/*" to true) }
+                        1 -> FilePicker.askOnce(this, prefs) { picker.launch("*/*" to true) }
+                        2 -> gifPicker.launch(Unit)
+                        3 -> FilePicker.askOnce(this, prefs) { viewOncePicker.launch("image/*" to false) }
+                        4 -> contactPicker.launch(null)
+                        5 -> askForPoll()
                         else -> askWhereabouts.launch(Unit)
                     }
                 }

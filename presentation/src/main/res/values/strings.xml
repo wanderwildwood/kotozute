@@ -671,7 +671,8 @@
     <string name="signal_request_delete_confirm">Delete this conversation?</string>
     <string name="signal_request_delete_confirm_group">Leave this group and delete it?</string>
     <string name="signal_request_failed">Could not do that: %s</string>
-    <string name="signal_attach_file">Picture or file</string>
+    <string name="signal_attach_picture">Picture or video</string>
+    <string name="signal_attach_file">File</string>
     <string name="signal_attach_gif">GIF</string>
     <string name="signal_gif">GIF</string>
     <string name="signal_gif_title">GIF</string>

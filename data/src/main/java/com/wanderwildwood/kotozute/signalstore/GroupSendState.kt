@@ -94,6 +94,26 @@ internal object GroupSendState {
     }
 
     /**
+     * [s] as a send may use it at [now]: with its endorsements dropped when they have already
+     * expired, so the send goes as it does with none -- one by one, by access key, never with a
+     * group send token the server will refuse. Null stays null.
+     *
+     * Upstream's `ed99ddf32a` ("Improve handling of expired/non-refreshable GSEs",
+     * `GroupSendUtil.sendMessage`): when the endorsements could not be refreshed, it used to fall
+     * back only when there were none at all (`expiration == 0`) and otherwise sent with what it
+     * had, expired or not; now it falls back whenever they are expired
+     * (`expiration <= System.currentTimeMillis()`). [forSend] sends with the kept copy when a
+     * fetch could not be made, as upstream does, so the same check belongs here.
+     */
+    fun withoutExpiredEndorsements(s: Stored?, now: Long): Stored? =
+        if (s != null && s.endorsementsExpireAt != 0L && s.endorsementsExpireAt <= now) {
+            Timber.w("signal group send: the kept endorsements have expired and could not be refreshed; one by one")
+            s.copy(endorsementsExpireAt = 0L, endorsements = emptyMap())
+        } else {
+            s
+        }
+
+    /**
      * The group a send goes by: [stored] when [refreshReason] finds nothing to refresh,
      * otherwise what a [fetch] leaves kept ([reload]). See `SignalStore.groupForSend`.
      *

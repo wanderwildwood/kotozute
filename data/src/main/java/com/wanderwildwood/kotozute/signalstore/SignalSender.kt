@@ -602,14 +602,17 @@ internal class SignalSender(
         delivery: GroupSendGuard.Delivery,
         bySenderKey: MutableSet<String>
     ): List<SendMessageResult> {
-        val split = GroupSendState.split(targets, state) { id ->
+        // Expired endorsements are as good as none (upstream ed99ddf32a): [usable] is what the
+        // split and the tokens are made from; [state] still names the group, its key and its lock.
+        val usable = GroupSendState.withoutExpiredEndorsements(state, System.currentTimeMillis())
+        val split = GroupSendState.split(targets, usable) { id ->
             runCatching { contacts.isUnregistered(id.toString()) }.getOrDefault(false)
         }
         Timber.i("signal group send: %s; %d one by one", split.why, split.legacy.size)
         timing?.lap(SendTimings.Stage.SPLIT)
 
         // Needed only where there are endorsements to send with, by either route.
-        val certificate = if (state != null && state.endorsementsExpireAt > 0L) {
+        val certificate = if (usable != null && usable.endorsementsExpireAt > 0L) {
             sealedSender.certificate()
         } else {
             null
@@ -623,8 +626,8 @@ internal class SignalSender(
         } else {
             null
         }
-        val endorsements = if (state != null && certificate != null && secretParams != null) {
-            endorsementsFor(state, certificate, secretParams)
+        val endorsements = if (usable != null && certificate != null && secretParams != null) {
+            endorsementsFor(usable, certificate, secretParams)
         } else {
             null
         }

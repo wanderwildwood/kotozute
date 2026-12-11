@@ -118,6 +118,14 @@ The six that differ:
    the app calls these two today (registration checks through `RegistrationApiV2`, which already
    sends `tokens`). Re-vendoring at a commit after `e8dff158b2` makes both identical again.
 
+5. **Expired group send endorsements fall back** (2026-12-11): upstream's `ed99ddf32a` ("Improve
+   handling of expired/non-refreshable GSEs", 2026-12-01) applied as-is to
+   `lib-network/.../service/GroupMessageService.kt`, `.../service/MessageSendDependencies.kt` and
+   their two tests. The app does not send through `GroupMessageService`; its own group send
+   (`GroupSendState.withoutExpiredEndorsements`, used by `SignalSender.sendToMembers`) follows
+   the same commit's change to `GroupSendUtil.sendMessage`. Re-vendoring at a commit after
+   `ed99ddf32a` makes these four identical again.
+
 One upstream file is **not copied**: `libsignal-service/src/test/resources/ias.jks`. It is a
 keystore, no source in these modules refers to it, and this repository's `.gitignore` refuses
 `*.jks` outright. Upstream has 686 files under the five modules' `src/`; 685 are here.

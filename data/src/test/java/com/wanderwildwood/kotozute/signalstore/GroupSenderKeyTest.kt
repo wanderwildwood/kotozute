@@ -112,6 +112,32 @@ class GroupSenderKeyTest {
     }
 
     @Test
+    fun `expired endorsements are dropped before the split, so everybody goes one by one`() {
+        val expired = state(expiresAt = now - 1_000)
+        val usable = GroupSendState.withoutExpiredEndorsements(expired, now)!!
+        assertEquals(0L, usable.endorsementsExpireAt)
+        assertTrue(usable.endorsements.isEmpty())
+        // Only the endorsements go: the group, its key and its members are as kept.
+        assertEquals(expired.distributionId, usable.distributionId)
+        assertEquals(expired.members, usable.members)
+        val split = GroupSendState.split(listOf(ada, tomas, wren), usable) { false }
+        assertTrue(split.senderKey.isEmpty())
+        assertEquals(listOf(ada, tomas, wren), split.legacy)
+        assertEquals("no endorsement", split.fallback)
+        // Expiring this very millisecond counts as expired, as upstream's `<=` does.
+        assertEquals(0L, GroupSendState.withoutExpiredEndorsements(state(expiresAt = now), now)!!.endorsementsExpireAt)
+    }
+
+    @Test
+    fun `endorsements not yet expired, none at all, or no state are left as they are`() {
+        val fresh = state(expiresAt = now + 1_000)
+        assertTrue(GroupSendState.withoutExpiredEndorsements(fresh, now) === fresh)
+        val none = state(expiresAt = 0L)
+        assertTrue(GroupSendState.withoutExpiredEndorsements(none, now) === none)
+        assertNull(GroupSendState.withoutExpiredEndorsements(null, now))
+    }
+
+    @Test
     fun `no endorsements, or the switch off, is the old send`() {
         assertTrue(GroupSendState.split(listOf(ada, tomas), state(expiresAt = 0L)) { false }.senderKey.isEmpty())
         val off = GroupSendState.split(listOf(ada, tomas), null) { true }

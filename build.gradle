@@ -16,7 +16,7 @@ buildscript {
     ext.espresso_version = '3.1.0-alpha3'
     ext.exoplayer_version = "r2.9.0"
     ext.glide_version = "4.16.0"
-    ext.junit_version = '4.12'
+    ext.junit_version = '4.13.2'
     ext.kotlin_version = '2.2.20'
     // The self-built Signal service layer (signal-service/) -- see its build files.
     //   jackson    OURS, not upstream's: upstream pins 2.12.0; the app already resolved 2.22.x

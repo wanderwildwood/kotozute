@@ -111,6 +111,13 @@ The six that differ:
    `internal/websocket/WebSocketConnection.kt`, and its tests in `LibSignalChatConnectionTest.kt`. It undoes `37f8b149dd`, which `90a6ddce46` carries.
    Re-vendoring at a commit after `7f96425b7c` makes these five identical to upstream again.
 
+4. **The SVR auth check sends `tokens`** (2026-12-11): upstream's `e8dff158b2` ("Use
+   non-deprecated field in AuthCheckRequest", 2026-12-07) applied as-is to
+   `internal/push/BackupAuthCheckRequest.kt` and `internal/push/PushServiceSocket.java`: the
+   JSON field the server reads is `tokens`, `passwords` being the deprecated name. Nothing in
+   the app calls these two today (registration checks through `RegistrationApiV2`, which already
+   sends `tokens`). Re-vendoring at a commit after `e8dff158b2` makes both identical again.
+
 One upstream file is **not copied**: `libsignal-service/src/test/resources/ias.jks`. It is a
 keystore, no source in these modules refers to it, and this repository's `.gitignore` refuses
 `*.jks` outright. Upstream has 686 files under the five modules' `src/`; 685 are here.

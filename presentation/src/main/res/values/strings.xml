@@ -1056,6 +1056,10 @@
     <string name="signal_attach_failed">Could not read that file</string>
     <string name="signal_attach_too_big">That file is too large to send</string>
     <string name="signal_attachment_image">Image attachment</string>
+    <!-- What a message with no text carries, in a notification and on the pinned bar -->
+    <string name="signal_attachment_photo">Photo</string>
+    <string name="signal_attachment_video">Video</string>
+    <string name="signal_attachment_file">File</string>
     <string name="signal_attachment_other">Attachment: %s</string>
     <string name="signal_attachment_unavailable">Attachment (not downloaded)</string>
     <!-- An attachment that is on the phone, encrypted, and cannot be opened because the phone will not release its key -->

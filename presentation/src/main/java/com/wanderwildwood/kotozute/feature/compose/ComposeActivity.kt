@@ -49,6 +49,7 @@ import android.view.MenuItem
 import android.view.View
 import android.widget.SeekBar
 import android.widget.Toast
+import com.wanderwildwood.kotozute.common.util.AttachmentWords
 import com.wanderwildwood.kotozute.common.util.ClosedByBlock
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -985,7 +986,9 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         if (pinned.isEmpty()) return
         if (pinnedIndex >= pinned.size) pinnedIndex = 0
         val m = pinned[pinnedIndex]
-        val preview = m.getText().ifBlank { getString(R.string.signal_pinned_attachment) }.replace('\n', ' ')
+        val preview = m.getText().ifBlank {
+            getString(AttachmentWords.wordForParts(m.parts.map { it.type }) ?: R.string.signal_pinned_attachment)
+        }.replace('\n', ' ')
         binding.pinnedBar.text = if (pinned.size == 1) getString(R.string.signal_pinned_one, preview)
         else getString(R.string.signal_pinned_many, pinnedIndex + 1, pinned.size, preview)
         val id = m.id

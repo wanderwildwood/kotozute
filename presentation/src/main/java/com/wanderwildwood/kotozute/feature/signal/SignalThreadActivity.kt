@@ -19,6 +19,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import com.wanderwildwood.kotozute.common.util.AttachmentWords
 import com.wanderwildwood.kotozute.common.util.ClipboardUtils
 import com.wanderwildwood.kotozute.common.util.ClosedByBlock
 import com.wanderwildwood.kotozute.common.util.Whereabouts
@@ -955,7 +956,9 @@ class SignalThreadActivity : QkThemedActivity() {
         if (pinned.isEmpty()) return
         if (pinnedIndex >= pinned.size) pinnedIndex = 0
         val m = pinned[pinnedIndex]
-        val preview = m.body.ifBlank { getString(R.string.signal_pinned_attachment) }.replace('\n', ' ')
+        val preview = m.body.ifBlank {
+            getString(AttachmentWords.wordForSignal(m.attachments) ?: R.string.signal_pinned_attachment)
+        }.replace('\n', ' ')
         binding.pinnedBar.text = if (pinned.size == 1) getString(R.string.signal_pinned_one, preview)
         else getString(R.string.signal_pinned_many, pinnedIndex + 1, pinned.size, preview)
         val id = m.id
@@ -3490,7 +3493,7 @@ class SignalThreadActivity : QkThemedActivity() {
             // history import both store the whole list. Only this drew nothing past the
             // first, so an album of four arrived as one picture.
             if (all.length() > 1) {
-                bindAlbum(all, menuFor)
+                bindAlbum(all, menuFor, m.id.takeIf { !m.outgoing })
                 return
             }
             val first = all.optJSONObject(0) ?: return
@@ -3643,11 +3646,26 @@ class SignalThreadActivity : QkThemedActivity() {
          * Each tile is its own attachment: a tap opens that one, a long press offers that one.
          * A tile with nothing to draw -- a video, a file, our own sent copy (no id) or one
          * never fetched -- says what it is instead, as the single-attachment row does.
+         *
+         * A voice note among them is not a tile: it gets the row's own player under the
+         * tiles, the one [bindVoiceNote] gives a voice note sent alone. The row has one
+         * player, so that is the first voice note that is on the phone; any other is a tile
+         * that says "Voice message" and opens on a tap like any file.
+         *
+         * @param listenedId the message to mark listened when its voice note plays, or null
+         *   for our own.
          */
-        private fun bindAlbum(all: JSONArray, menuFor: (SavedAttachment?) -> Unit) {
+        private fun bindAlbum(all: JSONArray, menuFor: (SavedAttachment?) -> Unit, listenedId: String?) {
             val inflater = LayoutInflater.from(b.album.context)
+            var playerTaken = false
             for (i in 0 until all.length()) {
                 val entry = all.optJSONObject(i) ?: continue
+                val voice = isVoiceNote(entry, entry.optString("type"))
+                if (voice && !playerTaken && entry.optString("id").isNotBlank() && !entry.optBoolean("pending")) {
+                    playerTaken = true
+                    bindVoiceNote(entry.optString("id"), pending = false, messageId = listenedId)
+                    continue
+                }
                 val tile = inflater.inflate(R.layout.signal_album_tile, b.album, false)
                 val image = tile.findViewById<android.widget.ImageView>(R.id.image)
                 DarkMode.keep(image)
@@ -3661,6 +3679,7 @@ class SignalThreadActivity : QkThemedActivity() {
 
                 label.text = when {
                     !onPhone && id.isNotBlank() -> getString(R.string.signal_attachment_unavailable)
+                    voice -> getString(R.string.signal_voice_message)
                     type.startsWith("image/") -> getString(R.string.signal_attachment_image)
                     else -> getString(
                         R.string.signal_attachment_other,

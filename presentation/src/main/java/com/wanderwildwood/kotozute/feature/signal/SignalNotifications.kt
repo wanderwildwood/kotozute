@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.wanderwildwood.kotozute.R
+import com.wanderwildwood.kotozute.common.util.AttachmentWords
 import com.wanderwildwood.kotozute.model.SignalMessage
 import com.wanderwildwood.kotozute.feature.settings.SettingsActivity
 import com.wanderwildwood.kotozute.repository.SignalRepository
@@ -159,7 +160,10 @@ class SignalNotifications @Inject constructor(
             message.body.isNotBlank() -> com.wanderwildwood.kotozute.signalstore.BodyStyles.withSpoilersHidden(
                 message.body, com.wanderwildwood.kotozute.signalstore.BodyStyles.decode(message.styles)
             )
-            message.attachments.isNotBlank() -> context.getString(R.string.signal_attachment_image)
+            // Named for what it is: a voice note used to be announced as an image.
+            message.attachments.isNotBlank() -> context.getString(
+                AttachmentWords.wordForSignal(message.attachments) ?: R.string.signal_pinned_attachment
+            )
             else -> return
         }
 

@@ -55,6 +55,8 @@
         <attr name="summary" />
         <attr name="widget" />
         <attr name="icon" />
+        <!-- false for a row that only shows a status and has nothing to open -->
+        <attr name="showChevron" format="boolean" />
     </declare-styleable>
 
     <declare-styleable name="RadioPreferenceView">

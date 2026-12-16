@@ -94,8 +94,12 @@ class PreferenceView @JvmOverloads constructor(
             // If there's a custom view used for the preference's widget, inflate it.
             // Rows with no custom widget (e.g. a Switch) are plain navigation, so they
             // get a chevron to signal that, matching the stock Kompakt SMS app.
+            // A row that only reports a status opts out: an arrow there promises a screen
+            // that does not exist, and the press highlight would promise the same.
             val hasWidget = getResourceId(R.styleable.PreferenceView_widget, -1) != -1
-            layout.chevron.setVisible(!hasWidget)
+            val showChevron = getBoolean(R.styleable.PreferenceView_showChevron, true)
+            layout.chevron.setVisible(!hasWidget && showChevron)
+            if (!showChevron) background = null
             getResourceId(R.styleable.PreferenceView_widget, -1).takeIf { it != -1 }?.let { id ->
                 View.inflate(context, id, layout.widgetFrame)
             }

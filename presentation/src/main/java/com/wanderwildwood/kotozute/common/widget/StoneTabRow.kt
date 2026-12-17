@@ -14,8 +14,9 @@ import com.wanderwildwood.kotozute.util.Preferences
  * side, set from the left at their own widths. A row that would run past the room it has
  * steps down to titleSmall (18sp) with 8dp stones rather than cut a label short.
  *
- * The two larger Font size settings keep their larger labels; at those sizes the row may
- * still not fit, and the labels ellipsize as they always have.
+ * At Larger the labels step down 2sp at a time, as far as titleSmall, until the row fits
+ * (kotozute #15: at 26sp "Unknown" was cut short). Super keeps its large labels for reading
+ * at a distance; there the row may still not fit, and the labels ellipsize as they always have.
  */
 class StoneTabRow @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
@@ -44,7 +45,10 @@ class StoneTabRow @JvmOverloads constructor(
         if (tabs.isNotEmpty() && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
             val roomy = roomySp()
             val fits = needed(tabs, roomy, ROOMY_PAD_DP) <= room
-            val size = if (fits) roomy else roomy - 2f
+            val smallest = if (textSizePref == Preferences.TEXT_SIZE_SUPER) roomy - 2f else TIGHT_SP
+            var size = roomy - 2f
+            while (!fits && size - 2f >= smallest && needed(tabs, size, TIGHT_PAD_DP) > room) size -= 2f
+            if (fits) size = roomy
             val pad = dp(if (fits) ROOMY_PAD_DP else TIGHT_PAD_DP)
             tabs.forEach { tab ->
                 if (tab.textSize != sp(size)) tab.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
@@ -72,5 +76,6 @@ class StoneTabRow @JvmOverloads constructor(
     private companion object {
         const val ROOMY_PAD_DP = 14
         const val TIGHT_PAD_DP = 8
+        const val TIGHT_SP = 18f
     }
 }

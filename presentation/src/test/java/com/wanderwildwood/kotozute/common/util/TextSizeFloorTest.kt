@@ -43,5 +43,21 @@ class TextSizeFloorTest {
         assertEquals(24f, TextViewStyler.sizeFor(SIZE_TOOLBAR, Preferences.TEXT_SIZE_NORMAL))
     }
 
+    @Test fun eachSettingIsBiggerThanTheOneBelow() {
+        val steps = prefs.dropLast(1)
+        for (role in listOf(SIZE_PRIMARY, SIZE_DIALOG, SIZE_EMOJI)) steps.zipWithNext { a, b ->
+            assertTrue("role $role: $b not above $a", TextViewStyler.sizeFor(role, b)!! > TextViewStyler.sizeFor(role, a)!!)
+        }
+    }
+
+    @Test fun largerIsAClearStepAboveLarge() {
+        // kotozute #15: +2 sp over the default read as nothing.
+        for (role in roles) {
+            val large = TextViewStyler.sizeFor(role, Preferences.TEXT_SIZE_LARGE)!!
+            val larger = TextViewStyler.sizeFor(role, Preferences.TEXT_SIZE_LARGER)!!
+            assertTrue("role $role: Larger $larger vs Large $large", larger >= large * 1.25f)
+        }
+    }
+
     @Test fun anUnknownRoleIsLeftAlone() = assertNull(TextViewStyler.sizeFor(-1, Preferences.TEXT_SIZE_NORMAL))
 }

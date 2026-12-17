@@ -72,7 +72,9 @@ class TextViewStyler @Inject constructor(
                 Preferences.TEXT_SIZE_SMALL -> 16f
                 Preferences.TEXT_SIZE_NORMAL -> 18f
                 Preferences.TEXT_SIZE_LARGE -> 20f
-                Preferences.TEXT_SIZE_LARGER -> 22f
+                // Larger is a clear step between Large and Super (kotozute #15): +2 sp read as
+                // nothing on e-ink, and Super doubles everything.
+                Preferences.TEXT_SIZE_LARGER -> 28f
                 Preferences.TEXT_SIZE_SUPER -> 44f
                 else -> 18f
             }
@@ -81,20 +83,21 @@ class TextViewStyler @Inject constructor(
                 Preferences.TEXT_SIZE_SMALL -> HOUSE_TYPE_FLOOR_SP
                 Preferences.TEXT_SIZE_NORMAL -> HOUSE_TYPE_FLOOR_SP
                 Preferences.TEXT_SIZE_LARGE -> 17f
-                Preferences.TEXT_SIZE_LARGER -> 19f
+                Preferences.TEXT_SIZE_LARGER -> 24f
                 Preferences.TEXT_SIZE_SUPER -> 37f
                 else -> HOUSE_TYPE_FLOOR_SP
             }
 
             SIZE_TERTIARY -> when (textSizePref) {
-                Preferences.TEXT_SIZE_LARGER -> 18f
+                Preferences.TEXT_SIZE_LARGER -> 22f
                 Preferences.TEXT_SIZE_SUPER -> 34f
                 else -> HOUSE_TYPE_FLOOR_SP
             }
 
             // A top bar's title is MMD's titleLarge, 24sp, as in every other app here. Only
-            // the largest setting, which is for reading at a distance, makes it bigger.
+            // the two largest settings, for reading at a distance, make it bigger.
             SIZE_TOOLBAR -> when (textSizePref) {
+                Preferences.TEXT_SIZE_LARGER -> 30f
                 Preferences.TEXT_SIZE_SUPER -> 48f
                 else -> 24f
             }
@@ -103,7 +106,7 @@ class TextViewStyler @Inject constructor(
                 Preferences.TEXT_SIZE_SMALL -> 16f
                 Preferences.TEXT_SIZE_NORMAL -> 18f
                 Preferences.TEXT_SIZE_LARGE -> 20f
-                Preferences.TEXT_SIZE_LARGER -> 24f
+                Preferences.TEXT_SIZE_LARGER -> 30f
                 Preferences.TEXT_SIZE_SUPER -> 48f
                 else -> 18f
             }
@@ -112,7 +115,7 @@ class TextViewStyler @Inject constructor(
                 Preferences.TEXT_SIZE_SMALL -> 28f
                 Preferences.TEXT_SIZE_NORMAL -> 32f
                 Preferences.TEXT_SIZE_LARGE -> 36f
-                Preferences.TEXT_SIZE_LARGER -> 40f
+                Preferences.TEXT_SIZE_LARGER -> 52f
                 Preferences.TEXT_SIZE_SUPER -> 80f
                 else -> 32f
             }

@@ -31,7 +31,7 @@ class StoneTabRow @JvmOverloads constructor(
         }
 
     private fun roomySp(): Float = when (textSizePref) {
-        Preferences.TEXT_SIZE_LARGER -> 22f
+        Preferences.TEXT_SIZE_LARGER -> 26f
         Preferences.TEXT_SIZE_SUPER -> 37f
         else -> 20f
     }

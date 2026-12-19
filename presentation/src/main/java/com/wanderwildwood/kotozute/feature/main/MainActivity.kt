@@ -332,8 +332,8 @@ class MainActivity : QkThemedActivity(), MainView {
         // Show/hide filter tabs - only visible on Inbox page when not searching and no selection
         // Only while something is selected. It used to be the one item outside selection
         // mode, which meant a whole overflow button — and the width it costs the filter
-        // tabs — for a single entry. It lives in Settings for the ordinary case now, and
-        // appears here alongside the rest of the selection's actions.
+        // tabs — for a single entry. It appears here alongside the rest of the selection's
+        // actions, and only here: Settings had it briefly and it was taken out (2026-09-05).
         binding.toolbar.menu.findItem(R.id.markAllRead)?.isVisible =
             state.hasUnread && state.page is Inbox && selectedConversations != 0
 

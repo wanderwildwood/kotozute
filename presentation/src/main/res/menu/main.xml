@@ -127,7 +127,8 @@
     <!-- Not a selection action like the rest of this menu, since it acts on the whole
          inbox, but it rides with them. On a 480px screen an overflow button costs the
          filter tabs their full names, and this was the only thing outside selection mode
-         keeping that button on screen. Settings has it for the ordinary case.
+         keeping that button on screen. This is its only place: Settings had it
+         for a day and it was taken out (2026-09-05); select a row to reach it.
 
          Last, and it must stay last. It was first, which put it directly under the
          overflow button: the open menu draws its first entry where the finger already is,

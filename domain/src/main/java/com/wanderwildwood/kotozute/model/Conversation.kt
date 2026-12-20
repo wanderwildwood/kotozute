@@ -53,7 +53,26 @@ open class Conversation(
     val me: Boolean get() = lastMessage?.isMe() == true
 
     fun getTitle(): String {
-        return name.takeIf { it.isNotBlank() } ?: recipients.joinToString { recipient -> recipient.getDisplayName() }
+        return name.takeIf { it.isNotBlank() }
+            ?: groupTitle()
+            ?: recipients.joinToString { recipient -> recipient.getDisplayName() }
+    }
+
+    /**
+     * The name of a contact group whose members are exactly this conversation's people, or null.
+     * People are matched through their contacts, which are found for a number whatever way it was
+     * written, so a group text started elsewhere still finds the group. A name given to the
+     * conversation by hand comes first; two groups with the same people give the first by name.
+     */
+    private fun groupTitle(): String? {
+        if (recipients.size < 2 || !isManaged || !isValid) return null
+        val people = recipients.map { it.contact?.lookupKey ?: return null }.toSet()
+        if (people.size != recipients.size) return null
+        return realm.where(ContactGroup::class.java)
+            .sort("title")
+            .findAll()
+            .firstOrNull { group -> group.contacts.size == people.size && group.contacts.map { it.lookupKey }.toSet() == people }
+            ?.title
     }
 
 }

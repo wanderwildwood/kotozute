@@ -145,6 +145,8 @@ class ContactRepositoryImpl @Inject constructor(
         val realm = Realm.getDefaultInstance()
         return realm.where(ContactGroup::class.java)
                 .isNotEmpty("contacts")
+                // In the same order as the people below them, by name, not in the order they were made.
+                .sort("title")
                 .findAllAsync()
                 .asObservable()
                 .filter { it.isLoaded }

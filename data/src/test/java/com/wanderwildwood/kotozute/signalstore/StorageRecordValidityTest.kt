@@ -63,6 +63,18 @@ class StorageRecordValidityTest {
     }
 
     @Test
+    fun `the deleted contact placeholder is refused`() {
+        // Signal-Android 78d5643c90. A made-up local id that stands in for removed contacts;
+        // it is not an account and must never be kept as a contact.
+        assertNotNull(reason(aci = SignalStorageService.DELETED_CONTACT_ACI))
+        val parsed = org.signal.core.models.ServiceId.ACI
+            .parseOrNull(SignalStorageService.DELETED_CONTACT_ACI)?.toString()
+        assertNotNull(reason(aci = parsed))
+        // One digit off is somebody else: only the placeholder itself is refused.
+        assertNull(reason(aci = SignalStorageService.DELETED_CONTACT_ACI.dropLast(1) + "1"))
+    }
+
+    @Test
     fun `somebody else with a similar id is not mistaken for this account`() {
         // The control. If the self test were a prefix or substring match rather than equality
         // it would refuse real contacts, which is a worse fault than the one it prevents.

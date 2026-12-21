@@ -600,12 +600,18 @@ internal class SignalStorageService(
             // writing it back and forth; it is refused here as upstream refuses it, and a
             // record never kept is never written back.
             aci == DESKTOP_RELEASE_NOTES_ACI -> "Desktop's release notes chat, not an account"
+            // Signal-Android 78d5643c90: the deleted-contact placeholder is a local-only
+            // stand-in, never a real account; a record for it is refused like the one above.
+            aci == DELETED_CONTACT_ACI -> "the deleted contact placeholder, not an account"
             e164 != null && !E164_PATTERN.matches(e164) -> "a phone number that is not one"
             else -> null
         }
 
         /** Upstream `ReleaseChannel.DESKTOP_RELEASE_NOTES_ACI`. */
         internal const val DESKTOP_RELEASE_NOTES_ACI = "11111111-1111-4111-8111-111111111111"
+
+        /** Upstream `ServiceId.ACI.DELETED_CONTACT`: the local stand-in for removed contacts. */
+        internal const val DELETED_CONTACT_ACI = "de1e7ed0-0000-4000-8000-000000000000"
 
         private const val BATCH = 200
 

@@ -69,6 +69,9 @@ sealed class SignalWebSocket(
 
   @Volatile
   private var connection: WebSocketConnection? = null
+
+  /** Counts connections, so an envelope can be acked only on the one that delivered it. */
+  private var connectionId = 0L
   val connectionName
     get() = connection?.name ?: "[null]"
 
@@ -201,9 +204,32 @@ sealed class SignalWebSocket(
     return getWebSocket().sendRequestSuspend(request, timeout)
   }
 
+  /**
+   * Acks only on the connection that delivered [response] (Signal-Android 27ee59c39d). Ack ids are numbered per
+   * connection, so on a newer one the same id would confirm a different envelope, which the server would then
+   * delete before it was stored. When the delivering connection is gone this throws, and the envelope is
+   * simply delivered again.
+   */
+  @Synchronized
   @Throws(IOException::class)
   fun sendAck(response: EnvelopeResponse) {
-    getWebSocket().sendResponse(response.websocketRequest.getWebSocketResponse())
+    val current = connection
+    if (current != null && response.connectionId == connectionId && !current.isDead()) {
+      current.sendResponse(response.websocketRequest.getWebSocketResponse())
+    } else {
+      throw IOException("Connection that delivered the envelope is closed")
+    }
+  }
+
+  /** The open connection and its number, without opening a new one: a batch is read from one connection only. */
+  @Synchronized
+  @Throws(WebSocketUnavailableException::class, IOException::class)
+  protected fun getExistingWebSocket(): Pair<WebSocketConnection, Long> {
+    if (!canConnect.canConnect()) {
+      throw WebSocketUnavailableException()
+    }
+    val current = connection?.takeIf { !it.isDead() } ?: throw IOException("No open connection")
+    return current to connectionId
   }
 
   /**
@@ -264,6 +290,7 @@ sealed class SignalWebSocket(
         .addTo(disposable)
 
       this.connection = newConnection
+      connectionId++
 
       startDelayedDisconnectIfNecessary()
     }
@@ -432,7 +459,9 @@ sealed class SignalWebSocket(
       val responses: MutableList<EnvelopeResponse> = ArrayList()
       var hitEndOfQueue = false
 
-      val firstEnvelope: EnvelopeResponse? = waitForSingleMessage(timeout)
+      getWebSocket() // connects if need be; the whole batch then comes from that one connection
+      val (connection, connectionId) = getExistingWebSocket()
+      val firstEnvelope: EnvelopeResponse? = waitForSingleMessage(connection, connectionId, timeout)
 
       if (firstEnvelope != null) {
         responses.add(firstEnvelope)
@@ -442,11 +471,11 @@ sealed class SignalWebSocket(
 
       if (!hitEndOfQueue) {
         for (i in 1 until batchSize) {
-          val request = getWebSocket().readRequestIfAvailable().orNull()
+          val request = connection.readRequestIfAvailable().orNull()
 
           if (request != null) {
             if (request.isSignalServiceEnvelope()) {
-              responses.add(request.toEnvelopeResponse())
+              responses.add(request.toEnvelopeResponse(connectionId))
             } else if (request.isSocketEmptyRequest()) {
               hitEndOfQueue = true
               break
@@ -465,19 +494,19 @@ sealed class SignalWebSocket(
     }
 
     @Throws(TimeoutException::class, WebSocketUnavailableException::class, IOException::class)
-    private fun waitForSingleMessage(timeout: Long): EnvelopeResponse? {
+    private fun waitForSingleMessage(connection: WebSocketConnection, connectionId: Long, timeout: Long): EnvelopeResponse? {
       while (true) {
-        val request = getWebSocket().readRequest(timeout)
+        val request = connection.readRequest(timeout)
 
         if (request.isSignalServiceEnvelope()) {
-          return request.toEnvelopeResponse()
+          return request.toEnvelopeResponse(connectionId)
         } else if (request.isSocketEmptyRequest()) {
           return null
         }
       }
     }
 
-    private fun WebSocketRequestMessage.toEnvelopeResponse(): EnvelopeResponse {
+    private fun WebSocketRequestMessage.toEnvelopeResponse(connectionId: Long): EnvelopeResponse {
       val timestamp = this.findHeader()
 
       if (timestamp == null) {
@@ -488,10 +517,10 @@ sealed class SignalWebSocket(
         Envelope.ADAPTER.decode(this.body!!.toByteArray())
       } catch (e: Exception) {
         Log.w(TAG, "Failed to parse envelope!", e)
-        return EnvelopeResponse.Unparseable(this)
+        return EnvelopeResponse.Unparseable(this, connectionId)
       }
 
-      return EnvelopeResponse.Parsed(envelope, timestamp ?: 0, this)
+      return EnvelopeResponse.Parsed(envelope, timestamp ?: 0, this, connectionId)
     }
 
     private fun WebSocketRequestMessage.findHeader(): Long? {

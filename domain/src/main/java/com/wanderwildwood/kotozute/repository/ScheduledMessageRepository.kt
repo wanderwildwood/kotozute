@@ -69,12 +69,13 @@ interface ScheduledMessageRepository {
     fun getScheduledMessagesForConversation(conversationId: Long): RealmResults<ScheduledMessage>
 
     /**
-     * Deletes the scheduled message with the given [id]
+     * Deletes the scheduled message with the given [id], in the background
      */
     fun deleteScheduledMessage(id: Long)
 
     /**
-     * Delete multiple scheduled messages by id list
+     * Delete multiple scheduled messages by id list, on this thread: they are gone when it
+     * returns. A failure is logged and not thrown. Not for the main thread.
      */
     fun deleteScheduledMessages(ids: List<Long>)
 

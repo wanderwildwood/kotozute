@@ -1,27 +1,28 @@
 package com.wanderwildwood.kotozute.interactor
 
+import io.reactivex.Flowable
 import java.util.Collections
 
 /**
- * Scheduled messages being sent, or already sent, by this process.
+ * Scheduled messages being sent by this process at this moment, by row id.
  *
- * A message whose time has passed can be sent from two places: its alarm, and the catch-up in
- * [UpdateScheduledMessageAlarms]. Without exact alarms the alarm can come up to an hour after
- * the time, so the two can meet, and the row stays on the schedule until the send is over. The
- * first to claim it sends it; the other does nothing.
+ * A due message can be sent from three places: its alarm, the catch-up in
+ * [UpdateScheduledMessageAlarms] (which also runs at the start of the process the alarm has
+ * just woken), and Send now. A send can take many seconds and its row stays on the schedule
+ * until it is over, so two of them can meet over one row.
  *
- * A claim is kept once the message has gone, since its row is deleted a moment later, and
- * released if it has not, so it can be tried again. Keyed by [ScheduledSignalResult.key], id
- * and time together: ids are used again, and a later message must not find its id taken.
+ * ⚠ Nothing is remembered once a send ends, whichever way it ends. Ids are used again (the
+ * highest plus one), and Desktop Sync schedules on whole minutes, so a later message can have
+ * both the id and the time of one that has gone: a claim kept after the send would leave it
+ * unsent without a word. What stops a second send afterwards is the row itself. So the send
+ * must read the row inside [once], and must have deleted it before it completes.
  */
 object ScheduledSends {
 
-    private val claimed: MutableSet<String> = Collections.synchronizedSet(HashSet())
+    private val sending: MutableSet<Long> = Collections.synchronizedSet(HashSet())
 
-    /** True for the one caller that may send it. */
-    fun claim(key: String): Boolean = claimed.add(key)
-
-    fun release(key: String) {
-        claimed.remove(key)
+    /** What [send] makes, or nothing at all if this row is already being sent. */
+    fun once(id: Long, send: () -> Flowable<*>): Flowable<*> = Flowable.defer {
+        if (sending.add(id)) send().doFinally { sending.remove(id) } else Flowable.empty<Any>()
     }
 }

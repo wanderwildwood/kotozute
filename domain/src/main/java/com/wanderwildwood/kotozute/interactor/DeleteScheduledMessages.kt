@@ -31,21 +31,26 @@ class DeleteScheduledMessages @Inject constructor(
 ) : Interactor<List<Long>>() {
 
     override fun buildObservable(params: List<Long>): Flowable<*> {
-        return Flowable.just(Unit)
-            .doOnNext {
-                try {
-                    // for each message id to delete
-                    params.forEach { scheduledMessageId ->
-                        // recursively delete scheduled message top level dir
-                        val topDir = File(context.filesDir, "scheduled-${scheduledMessageId}")
-                        topDir.exists() && topDir.deleteRecursively()
-                    }
-                } catch (e: Exception) {
-                    Timber.e("Unable to delete scheduled messages.")
-                }
+        return Flowable.just(Unit).doOnNext { deleteNow(params) }
+    }
 
-                // delete the db entries
-                scheduledMessageRepo.deleteScheduledMessages(params)
+    /**
+     * Deletes them on this thread, and returns once the rows are gone. For a send that has just
+     * gone out: its row must not outlive the send (see [ScheduledSends]). Not on the main thread.
+     */
+    fun deleteNow(ids: List<Long>) {
+        try {
+            // for each message id to delete
+            ids.forEach { scheduledMessageId ->
+                // recursively delete scheduled message top level dir
+                val topDir = File(context.filesDir, "scheduled-${scheduledMessageId}")
+                topDir.exists() && topDir.deleteRecursively()
             }
+        } catch (e: Exception) {
+            Timber.e("Unable to delete scheduled messages.")
+        }
+
+        // delete the db entries
+        scheduledMessageRepo.deleteScheduledMessages(ids)
     }
 }

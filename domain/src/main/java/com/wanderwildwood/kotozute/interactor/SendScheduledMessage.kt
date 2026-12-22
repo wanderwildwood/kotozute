@@ -43,6 +43,12 @@ class SendScheduledMessage @Inject constructor(
     override fun buildObservable(params: Long): Flowable<*> {
         // Open for editing: see [ScheduledEdits]. It goes once the edit ends without a copy.
         if (ScheduledEdits.isOpen(params)) return Flowable.empty<Unit>()
+        // The row is read inside the claim and deleted before the claim ends, so whoever comes
+        // second finds the claim taken or the row gone. See [ScheduledSends].
+        return ScheduledSends.once(params) { send(params) }
+    }
+
+    private fun send(params: Long): Flowable<*> {
         return Flowable.just(params)
             .mapNotNull(scheduledMessageRepo::getScheduledMessage)
             // Read out of Realm before anything is sent or deleted. Below this point the
@@ -50,14 +56,9 @@ class SendScheduledMessage @Inject constructor(
             // failure that only shows up on the device.
             .map { message -> Scheduled(message.signalThreadKey, message.body, message.date) }
             .flatMap { plan ->
-                val key = ScheduledSignalResult.key(params, plan.date)
-                // Its alarm and the catch-up can both come for it. See [ScheduledSends].
-                if (!ScheduledSends.claim(key)) return@flatMap Flowable.empty<Any>()
-                var gone = false
-                val release = { if (!gone) ScheduledSends.release(key) }
                 if (plan.signalThreadKey.isEmpty()) {
                     // SMS: the original path, unchanged.
-                    return@flatMap smsSend(params).doOnNext { gone = true }.doFinally(release)
+                    return@flatMap smsSend(params)
                 }
                 // Signal: the same alarm and the same list, a different send. None of the
                 // SMS machinery applies -- there is no thread id to look up, no subId to
@@ -79,16 +80,16 @@ class SendScheduledMessage @Inject constructor(
                 // row for either would send it twice. See [ScheduledSignalResult].
                 Flowable.fromCallable {
                     val failure = runCatching { signalRepo.send(plan.signalThreadKey, plan.body) }.exceptionOrNull()
+                    val key = ScheduledSignalResult.key(params, plan.date)
                     val outcome = ScheduledSignalResult.of(failure)
-                    gone = outcome != ScheduledSignalResult.Outcome.NOT_SENT
                     when (outcome) {
                         ScheduledSignalResult.Outcome.SENT -> {
                             forgetNotSent(key)
-                            deleteScheduledMessagesInteractor.execute(listOf(params))
+                            deleteScheduledMessagesInteractor.deleteNow(listOf(params))
                         }
                         ScheduledSignalResult.Outcome.WAITING_IN_THREAD -> {
                             forgetNotSent(key)
-                            deleteScheduledMessagesInteractor.execute(listOf(params))
+                            deleteScheduledMessagesInteractor.deleteNow(listOf(params))
                             notificationManager.notifyScheduledWaitingInThread(params, plan.signalThreadKey)
                         }
                         ScheduledSignalResult.Outcome.NOT_SENT -> {
@@ -97,7 +98,7 @@ class SendScheduledMessage @Inject constructor(
                         }
                     }
                     outcome == ScheduledSignalResult.Outcome.SENT
-                }.doFinally(release)
+                }
             }
     }
 
@@ -125,7 +126,7 @@ class SendScheduledMessage @Inject constructor(
                 )
             }
             .flatMap(sendNewMessage::buildObservable)
-            .doOnNext { deleteScheduledMessagesInteractor.execute(listOf(params)) }
+            .doOnNext { deleteScheduledMessagesInteractor.deleteNow(listOf(params)) }
     }
 
 }

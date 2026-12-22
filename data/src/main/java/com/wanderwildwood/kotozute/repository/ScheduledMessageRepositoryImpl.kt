@@ -100,7 +100,23 @@ class ScheduledMessageRepositoryImpl @Inject constructor() : ScheduledMessageRep
     }
 
     override fun deleteScheduledMessages(ids: List<Long>) {
-        ids.forEach { deleteScheduledMessage(it) }
+        // Not handed to another thread, as deleteScheduledMessage is: a message that has just been
+        // sent must be off the schedule before anything else can look for it, or it is sent again.
+        try {
+            Realm.getDefaultInstance().use { realm ->
+                realm.executeTransaction {
+                    ids.forEach { id ->
+                        realm.where(ScheduledMessage::class.java)
+                            .equalTo("id", id)
+                            .findFirst()
+                            ?.deleteFromRealm()
+                    }
+                }
+            }
+            Timber.v("Successfully deleted scheduled messages.")
+        } catch (e: Exception) {
+            Timber.e(e, "Deleting scheduled messages failed.")
+        }
     }
 
     override fun getAllScheduledMessageIdsSnapshot(): List<Long> {

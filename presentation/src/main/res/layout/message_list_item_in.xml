@@ -18,7 +18,7 @@
   ~ along with QKSMS.  If not, see <http://www.gnu.org/licenses/>.
   -->
 
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.wanderwildwood.kotozute.common.widget.ReactionsFrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
@@ -27,12 +27,16 @@
     android:focusable="true"
     android:longClickable="true"
     android:background="?attr/selectableItemBackground"
+    android:clipChildren="false"
     android:foreground="@drawable/message_selected_frame">
 
+    <!-- Not clipped, here or in the row: the reactions hang 12dp past a full-width bubble's
+         edge, and were cut off at this box's. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginEnd="16dp"
+        android:clipChildren="false"
         android:orientation="vertical">
 
         <androidx.constraintlayout.widget.ConstraintLayout
@@ -194,4 +198,4 @@
 
     </LinearLayout>
 
-</FrameLayout>
+</com.wanderwildwood.kotozute.common.widget.ReactionsFrameLayout>

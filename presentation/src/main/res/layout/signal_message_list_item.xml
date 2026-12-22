@@ -4,7 +4,7 @@
      and a SIM indicator that Signal has no equivalent for, so this is the shape of that
      layout rather than a copy of it, drawn with the same bubble drawables and text styles
      so the two threads read as one app. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.wanderwildwood.kotozute.common.widget.ReactionsLinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
@@ -221,4 +221,4 @@
         tools:text="Delivered"
         tools:visibility="visible" />
 
-</LinearLayout>
+</com.wanderwildwood.kotozute.common.widget.ReactionsLinearLayout>

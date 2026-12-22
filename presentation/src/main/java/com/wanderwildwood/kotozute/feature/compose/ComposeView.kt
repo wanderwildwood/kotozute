@@ -103,6 +103,8 @@ interface ComposeView : QkView<ComposeState> {
     fun saveAttachment(part: MmsPart)
     fun requestRecordAudioPermission()
     fun requestSmsPermission()
+    /** Says why the send delay needs "Alarms & reminders", then opens Android's page for it. */
+    fun showExactAlarmsNeeded()
     fun showContacts(sharing: Boolean, chips: List<Recipient>)
     fun themeChanged()
     fun showKeyboard()

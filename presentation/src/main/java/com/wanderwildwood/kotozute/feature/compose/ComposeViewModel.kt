@@ -1494,8 +1494,8 @@ class ComposeViewModel @Inject constructor(
                     else -> 0
                 }
 
-                if ((delay != 0 || state.scheduled != 0L) && !permissionManager.hasExactAlarms()) {
-                    navigator.showExactAlarmsSettings()
+                if (needsExactAlarm(delay, state.scheduled) && !permissionManager.hasExactAlarms()) {
+                    view.showExactAlarmsNeeded()
                     return@withLatestFrom false
                 }
 
@@ -1553,7 +1553,11 @@ class ComposeViewModel @Inject constructor(
                 view.focusMessage()
 
                 if (showScheduledToast) {
-                    context.makeToast(R.string.compose_scheduled_toast)
+                    if (permissionManager.hasExactAlarms()) {
+                        context.makeToast(R.string.compose_scheduled_toast)
+                    } else {
+                        context.makeToast(R.string.compose_scheduled_toast_late, Toast.LENGTH_LONG)
+                    }
                     showScheduledToast = false
                 }
             }

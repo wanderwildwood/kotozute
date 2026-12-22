@@ -50,9 +50,14 @@ class SendScheduledMessage @Inject constructor(
             // failure that only shows up on the device.
             .map { message -> Scheduled(message.signalThreadKey, message.body, message.date) }
             .flatMap { plan ->
+                val key = ScheduledSignalResult.key(params, plan.date)
+                // Its alarm and the catch-up can both come for it. See [ScheduledSends].
+                if (!ScheduledSends.claim(key)) return@flatMap Flowable.empty<Any>()
+                var gone = false
+                val release = { if (!gone) ScheduledSends.release(key) }
                 if (plan.signalThreadKey.isEmpty()) {
                     // SMS: the original path, unchanged.
-                    return@flatMap smsSend(params)
+                    return@flatMap smsSend(params).doOnNext { gone = true }.doFinally(release)
                 }
                 // Signal: the same alarm and the same list, a different send. None of the
                 // SMS machinery applies -- there is no thread id to look up, no subId to
@@ -74,8 +79,8 @@ class SendScheduledMessage @Inject constructor(
                 // row for either would send it twice. See [ScheduledSignalResult].
                 Flowable.fromCallable {
                     val failure = runCatching { signalRepo.send(plan.signalThreadKey, plan.body) }.exceptionOrNull()
-                    val key = ScheduledSignalResult.key(params, plan.date)
                     val outcome = ScheduledSignalResult.of(failure)
+                    gone = outcome != ScheduledSignalResult.Outcome.NOT_SENT
                     when (outcome) {
                         ScheduledSignalResult.Outcome.SENT -> {
                             forgetNotSent(key)
@@ -92,7 +97,7 @@ class SendScheduledMessage @Inject constructor(
                         }
                     }
                     outcome == ScheduledSignalResult.Outcome.SENT
-                }
+                }.doFinally(release)
             }
     }
 

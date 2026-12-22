@@ -152,6 +152,8 @@
     <string name="compose_scheduled_for">Scheduled time:</string>
     <string name="compose_scheduled_future">Selected time must be in the future!</string>
     <string name="compose_scheduled_toast">Added to scheduled messages</string>
+    <string name="compose_scheduled_toast_late">Added to scheduled messages. It may go up to an hour late unless Alarms &amp; reminders is allowed for Messaging.</string>
+    <string name="compose_exact_alarms_needed">To hold a message for a few seconds before it goes, Messaging needs Alarms &amp; reminders allowed on the page that opens next; then press Send again.</string>
     <string name="compose_scheduled_view">Scheduled messages for this conversation</string>
     <string name="compose_hint">Write a message…</string>
     <string name="compose_no_valid_recipients">Can\'t send to other participants</string>

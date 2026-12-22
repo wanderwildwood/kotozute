@@ -799,6 +799,17 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
             Manifest.permission.SEND_SMS), 0)
     }
 
+    // Called from the send, which is not on the main thread.
+    override fun showExactAlarmsNeeded() = runOnUiThread {
+        if (isFinishing) return@runOnUiThread
+        einkDialog()
+            .setTitle(R.string.settings_delayed_title)
+            .setMessage(R.string.compose_exact_alarms_needed)
+            .setPositiveButton(R.string.button_continue) { _, _ -> navigator.showExactAlarmsSettings() }
+            .setNegativeButton(R.string.button_cancel, null)
+            .show()
+    }
+
     override fun requestDatePicker() {
         val calendar = Calendar.getInstance()
         DatePickerDialog(this, { _, year, month, day ->

@@ -90,6 +90,7 @@ open class MessageRepositoryImpl @Inject constructor(
     private val reactions: EmojiReactionRepository,
     private val cursorToMessage: CursorToMessage,
     private val cursorToPart: CursorToPart,
+    private val alarmManager: com.wanderwildwood.kotozute.manager.AlarmManager,
 ) : MessageRepository {
 
     companion object {
@@ -840,11 +841,10 @@ open class MessageRepositoryImpl @Inject constructor(
                 }
             }
 
-            // create alarm that will trigger sending the message
-            (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager)
-                .setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP, sendTime, getIntentForDelayedSms(message.id)
-                )
+            // create alarm that will trigger sending the message. Through setAlarm, which falls
+            // back to an inexact alarm: a refusal thrown here left the message written down with
+            // nothing to send it.
+            alarmManager.setAlarm(sendTime, getIntentForDelayedSms(message.id))
 
             Timber.v("set ${delayMs}ms delay for message id ${message.id}")
 

@@ -35,7 +35,6 @@ class LicencesTest {
         "QUIK",
         "InkMessage",
         "android-smsmms",
-        "Lato typeface",
         "Java library desugaring (desugar_jdk_libs)",
     )
 

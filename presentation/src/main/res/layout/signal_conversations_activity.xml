@@ -47,7 +47,7 @@
                 android:ellipsize="end"
                 android:text="@string/filter_all"
                 android:textStyle="bold"
-                android:fontFamily="@font/lato"
+                android:fontFamily="sans-serif"
                 android:background="@android:color/transparent"
                 android:textColor="#000000" />
 
@@ -64,7 +64,7 @@
                 android:ellipsize="end"
                 android:text="@string/filter_groups"
                 android:textStyle="bold"
-                android:fontFamily="@font/lato"
+                android:fontFamily="sans-serif"
                 android:background="@android:color/transparent"
                 android:textColor="#000000" />
 

@@ -27,7 +27,7 @@ Measured against the stock app rather than guessed at:
 - No avatars — the stock app identifies a conversation by its title, not by per-message circles
 - Bubble borders: thin solid incoming, thick solid outgoing (upstream had these reversed, with a dashed outgoing border)
 - Sender names always bold; message previews bold only when unread
-- Lato is bundled statically. Upstream loaded it through Google Play Services' downloadable-fonts provider, which silently does nothing on a degoogled phone, so the font never rendered on a Kompakt
+- Every screen is set in the phone's own font. No typeface for text is bundled
 - Black and white only. E-ink dithers color to muddy gray, so the accent-color system always resolves to black
 - Dark mode is a switch in Settings, and the app also follows the phone's own dark setting. Pictures keep their colors
 - Consistent icon weights, and chevrons on navigable settings rows

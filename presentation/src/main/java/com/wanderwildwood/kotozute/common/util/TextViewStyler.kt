@@ -18,7 +18,6 @@
  */
 package com.wanderwildwood.kotozute.common.util
 
-import android.graphics.Typeface
 import android.os.Build
 import android.util.AttributeSet
 import android.widget.EditText
@@ -38,8 +37,7 @@ import javax.inject.Inject
 
 class TextViewStyler @Inject constructor(
     private val prefs: Preferences,
-    private val colors: Colors,
-    private val fontProvider: FontProvider
+    private val colors: Colors
 ) {
 
     companion object {
@@ -167,12 +165,6 @@ class TextViewStyler @Inject constructor(
     fun applyAttributes(textView: TextView, attrs: AttributeSet?) {
         var colorAttr = 0
         var textSizeAttr = 0
-
-        if (!prefs.systemFont.get()) {
-            fontProvider.getLato { lato ->
-                textView.setTypeface(lato, textView.typeface?.style ?: Typeface.NORMAL)
-            }
-        }
 
         when (textView) {
             is QkTextView -> textView.context.obtainStyledAttributes(attrs, R.styleable.QkTextView).run {

@@ -8,7 +8,7 @@ import com.wanderwildwood.kotozute.R
  * AboutLibraries Gradle plugin walks the release runtime dependencies and writes
  * res/raw/aboutlibraries.json, one entry per artifact (each AndroidX artifact on its own), and
  * merges in config/libraries for what Gradle cannot see (the Signal service layer copied into
- * this repository, the forks this app continues, android-smsmms, the Lato font, desugaring).
+ * this repository, the forks this app continues, android-smsmms, desugaring).
  * Libraries under MIT or BSD carry their own license file, with its copyright line, from
  * config/licenses, so no generic MIT or BSD text is bundled. [LicencesJson.kt] (shared-licences) reads the file; nothing is fetched.
  */

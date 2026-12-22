@@ -414,9 +414,6 @@
         <meta-data
             android:name="com.callcontrol.datashare.messaging"
             android:value="true" />
-        <meta-data
-            android:name="preloaded_fonts"
-            android:resource="@array/preloaded_fonts" />
 
         <!-- The unread count for Glance's lock-screen panel; it answers Glance alone. -->
         <provider

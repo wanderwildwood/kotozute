@@ -35,7 +35,8 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:fontFamily="@font/lato_bold"
+                android:fontFamily="sans-serif"
+                android:textStyle="bold"
                 android:text="@string/messages_locked_title"
                 android:textColor="@android:color/black"
                 android:textSize="22sp" />
@@ -45,7 +46,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:fontFamily="@font/lato_regular"
+                android:fontFamily="sans-serif"
                 android:lineSpacingMultiplier="1.15"
                 android:textColor="@android:color/black"
                 android:textSize="16sp" />

@@ -131,7 +131,6 @@ class Preferences @Inject constructor(
     val nightEnd = rxPrefs.getString("nightEnd", "6:00")
     val black = rxPrefs.getBoolean("black", true)
     val autoColor = rxPrefs.getBoolean("autoColor", true)
-    val systemFont = rxPrefs.getBoolean("systemFont", true)
     val desktopSyncEnabled = rxPrefs.getBoolean("desktopSyncEnabled", false)
     /** Why Desktop Sync last failed to start (and so went off), or empty. Cleared by a start. */
     val desktopSyncFailure = rxPrefs.getString("desktopSyncFailure", "")

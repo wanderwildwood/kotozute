@@ -65,7 +65,8 @@
         <item name="android:layout_marginRight">24dp</item>
         <item name="android:padding">14dp</item>
         <item name="android:gravity">center</item>
-        <item name="android:fontFamily">@font/lato_bold</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textStyle">bold</item>
         <item name="android:textSize">17sp</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
@@ -103,10 +104,10 @@
         <item name="android:gravity">start|center_vertical</item>
         <item name="android:maxLines">1</item>
         <item name="android:textColor">?android:attr/textColorPrimary</item>
-        <!-- MMD's titleLarge: Lato at 24sp (TextViewStyler's toolbar size), whatever font
-             the rest of the screen is in. MMD asks for Medium from a family with no Medium
-             face, so what it draws is Lato Regular, and so is this. -->
-        <item name="android:fontFamily">@font/lato</item>
+        <!-- MMD's titleLarge size, 24sp (TextViewStyler's toolbar size), in the phone's own
+             font, regular weight. A phone set to a wide font fits fewer letters: the
+             title ends in an ellipsis (above). -->
+        <item name="android:fontFamily">sans-serif</item>
         <item name="textSize">toolbar</item>
     </style>
 

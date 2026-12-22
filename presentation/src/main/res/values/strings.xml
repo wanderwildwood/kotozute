@@ -1255,7 +1255,7 @@
     <string name="licences_apache">Apache License 2.0</string>
     <string name="licences_mit">MIT license</string>
     <string name="licences_bsd">BSD licenses</string>
-    <string name="licences_ofl">SIL Open Font License 1.1 (Lato)</string>
+    <string name="licences_ofl">SIL Open Font License 1.1</string>
     <string name="about_fork">Continues QKSMS by Moez Bhatti, by way of octoshrimpy\'s QUIK; the e-ink work began in lamdanAmiti\'s InkMessage. All under the same license.</string>
 
 

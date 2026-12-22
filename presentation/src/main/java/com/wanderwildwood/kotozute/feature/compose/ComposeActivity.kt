@@ -56,6 +56,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelProviders
@@ -186,6 +187,13 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
     private val viewModel by lazy { ViewModelProviders.of(this, viewModelFactory)[ComposeViewModel::class.java] }
 
     private var cameraDestination: Uri? = null
+
+    private val askCamera = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) requestCamera()
+        else Toast.makeText(this, R.string.compose_camera_not_allowed, Toast.LENGTH_LONG).show()
+    }
 
     private val pickMedia = registerForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia()
@@ -855,6 +863,15 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
             return
         }
 
+        // Android refuses to open the camera for an app that declares CAMERA (this one does, to
+        // scan Signal's link code) and has not been given it. Asked before the picture's row is
+        // made, so a refusal leaves nothing behind; a yes comes back here.
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+            != PackageManager.PERMISSION_GRANTED) {
+            askCamera.launch(Manifest.permission.CAMERA)
+            return
+        }
+
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
 
         // TITLE alone leaves the row without a name or a type, which the media
@@ -897,8 +914,18 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
         try {
             startActivityForResult(toStart, ComposeView.TAKE_PHOTOS_REQUEST_CODE)
         } catch (e: ActivityNotFoundException) {
+            dropCameraDestination(destination)
             makeToast(R.string.compose_camera_unavailable)
+        } catch (e: SecurityException) {
+            dropCameraDestination(destination)
+            Toast.makeText(this, R.string.compose_camera_not_allowed, Toast.LENGTH_LONG).show()
         }
+    }
+
+    /** The camera never opened: the empty picture made for it would stay in the gallery. */
+    private fun dropCameraDestination(destination: Uri) {
+        cameraDestination = null
+        runCatching { contentResolver.delete(destination, null, null) }
     }
 
     override fun requestGallery() {

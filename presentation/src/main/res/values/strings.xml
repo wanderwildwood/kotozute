@@ -182,6 +182,7 @@
     <string name="compose_contact_error">Error reading contact</string>
     <string name="compose_camera_error">Couldn\'t make room for the photo</string>
     <string name="compose_camera_unavailable">This phone has no camera app that can hand a photo back</string>
+    <string name="compose_camera_not_allowed">Messaging is not allowed to open the camera. To take a photo, allow Camera for Messaging in the phone\'s settings.</string>
     <!-- Example: SIM 1 (Verizon) selected-->
     <string name="compose_sim_changed_toast">SIM %1$d (%2$s) selected</string>
     <string name="compose_sim_cd">%s selected, change SIM card</string>

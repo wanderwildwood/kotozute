@@ -31,6 +31,9 @@ import com.wanderwildwood.kotozute.signalstore.SignalKeyTransparency
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
 
+/** How long the app is still kept running after the last send. See [com.wanderwildwood.kotozute.signalstore.SendCover]. */
+private const val SEND_COVER_LINGER_MS = 5_000L
+
 private const val ATTACHMENT_PREVIEW = "\uD83D\uDCCE Attachment"
 
 
@@ -373,6 +376,17 @@ class SignalRepositoryImpl @Inject constructor(
 
     /** Our own messages being sent by this process right now, by id. See [resendOrphans]. */
     private val inFlight: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Not needed while "Keep Signal connected" is on: its own service keeps the app running. */
+    private val sendCover = com.wanderwildwood.kotozute.signalstore.SendCover(
+        start = {
+            if (!prefs.signalKeepConnected.get()) {
+                com.wanderwildwood.kotozute.service.SignalSendService.start(context)
+            }
+        },
+        stop = { com.wanderwildwood.kotozute.service.SignalSendService.stop(context) },
+        later = { android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(it, SEND_COVER_LINGER_MS) }
+    )
 
     /** [resendOrphans] runs once per process, as upstream's job does once per launch. */
     private val orphansSwept = AtomicBoolean(false)
@@ -2263,7 +2277,9 @@ class SignalRepositoryImpl @Inject constructor(
         }
         // Our own copy of a card sent alone reads as the person; what went was no words.
         val body = if (m.body == shownBody("", attachments)) "" else m.body
-        return sendDirect(m.threadKey, body, attachments, quoteFor(m.threadKey, m.quoteTs), resending = m.date, stylesJson = m.styles, viewOnce = m.viewOnce)
+        return sendCover.during {
+            sendDirect(m.threadKey, body, attachments, quoteFor(m.threadKey, m.quoteTs), resending = m.date, stylesJson = m.styles, viewOnce = m.viewOnce)
+        }
     }
 
     override fun answerProof(challenge: String, captcha: String): Boolean =
@@ -3457,7 +3473,9 @@ class SignalRepositoryImpl @Inject constructor(
         try {
             val quote = quoteFor(threadKey, quoteTs)
             timing.lap(SendTimings.Stage.QUOTE)
-            return sendDirect(threadKey, body, attachments, quote, stylesJson = stylesJson, viewOnce = viewOnce)
+            return sendCover.during {
+                sendDirect(threadKey, body, attachments, quote, stylesJson = stylesJson, viewOnce = viewOnce)
+            }
                 .also { outcome = SendTimings.Outcome.SENT }
         } catch (t: Throwable) {
             outcome = timingOutcome(t)

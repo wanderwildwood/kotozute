@@ -192,4 +192,6 @@
         <item quantity="one">%d week</item>
         <item quantity="other">%d weeks</item>
     </plurals>
+    <string name="signal_sending_channel">Sending on Signal</string>
+    <string name="signal_sending_title">Sending a Signal message</string>
 </resources>

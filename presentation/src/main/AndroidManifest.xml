@@ -345,6 +345,12 @@
             android:name=".feature.signal.SignalStreamService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- Up while a Signal message is being sent with "Keep Signal connected" off, so that
+             leaving the app does not cut a photo off part way. -->
+        <service
+            android:name=".service.SignalSendService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <service
             android:name=".feature.signalcall.SignalCallService"
             android:exported="false"

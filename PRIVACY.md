@@ -58,7 +58,7 @@ From the app's manifests (`presentation/src/main/AndroidManifest.xml` and `data/
 - `INTERNET`: Signal, GIF search and Desktop Sync, all below.
 - `ACCESS_NETWORK_STATE`: whether a connection is there.
 - `POST_NOTIFICATIONS`: message and call notifications. `USE_FULL_SCREEN_INTENT`: the Signal call screen over the lock screen.
-- `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `FOREGROUND_SERVICE_MICROPHONE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`: the services that keep Desktop Sync running, hold the Signal connection open while "Keep Signal connected" is on, keep a call going with the screen off, and play a voice note with the screen locked.
+- `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `FOREGROUND_SERVICE_MICROPHONE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`: the services that keep Desktop Sync running, hold the Signal connection open while "Keep Signal connected" is on, finish sending a Signal message after you leave the app, keep a call going with the screen off, and play a voice note with the screen locked.
 - `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED`, `SCHEDULE_EXACT_ALARM`, `VIBRATE`: delivering and sending on time, restarting what you had switched on after a restart, scheduled messages, and vibration.
 - `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`: the one request Signal makes on a phone without push, so Android does not defer the only thing that brings messages in.
 

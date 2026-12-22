@@ -426,6 +426,8 @@
         <package android:name="com.mediatek.duraspeed" />
         <!-- Cabinet, so a file or folder request can be addressed to it. See FilesPicker. -->
         <package android:name="com.wanderwildwood.tana" />
+        <!-- Atlas, which shows a tapped Google Maps link. See MapLinks. -->
+        <package android:name="com.wanderwildwood.chizu" />
         <!-- Home, whose dark mode switch this app follows when Home is installed. -->
         <package android:name="com.wanderwildwood.iori" />
         <!-- Glance, so the unread count can check who is asking for it. See GlanceProvider. -->

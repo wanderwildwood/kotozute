@@ -21,6 +21,8 @@ import com.wanderwildwood.kotozute.R
  * browser on the phone at all the address is copied and the person is told so. This app never
  * opens a page itself.
  *
+ * A Google Maps link goes to Atlas instead, when Atlas is there to take it (see MapLinks).
+ *
  * Any other kind of link (tel:, mailto:, geo:) goes to Android as it is.
  */
 object WebLinks {
@@ -55,6 +57,11 @@ object WebLinks {
         val scheme = uri.scheme?.lowercase()
         if (scheme != "http" && scheme != "https") {
             return start(context, intent, uri)
+        }
+
+        MapLinks.toAtlas(context, uri)?.let { atlas ->
+            if (context !is Activity) atlas.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            return start(context, atlas, uri)
         }
 
         intent.addCategory(Intent.CATEGORY_BROWSABLE)

@@ -61,9 +61,10 @@ object SelectionMenu {
     fun fold(view: TextView, share: CharSequence, own: List<Own> = emptyList()) {
         view.customSelectionActionModeCallback = object : ActionMode.Callback {
             var rest = emptyList<Entry>()
+            val hidden = mutableListOf<MenuItem>()
             override fun onCreateActionMode(mode: ActionMode, menu: Menu) = true
             override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
-                rest = foldMenu(menu) { item -> press(view, menu, mode, item) } + missing(view, menu, mode, share, own)
+                rest = foldMenu(view, menu, hidden) { item -> press(view, menu, mode, item) } + missing(view, menu, mode, share, own)
                 showMore(menu, rest.isNotEmpty())
                 return true
             }
@@ -79,12 +80,13 @@ object SelectionMenu {
     /** For a WebView: wrap the callback it starts its selection menu with. */
     fun fold(view: WebView, callback: ActionMode.Callback): ActionMode.Callback = object : ActionMode.Callback2() {
         var rest = emptyList<Entry>()
+        val hidden = mutableListOf<MenuItem>()
         override fun onCreateActionMode(mode: ActionMode, menu: Menu) = callback.onCreateActionMode(mode, menu)
         override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
             val result = callback.onPrepareActionMode(mode, menu)
             // The web view's own handler is given the item itself: its text apps all carry one
             // id, so asking the menu to press one by id would press the first of them.
-            rest = foldMenu(menu) { item -> callback.onActionItemClicked(mode, item) }
+            rest = foldMenu(view, menu, hidden) { item -> callback.onActionItemClicked(mode, item) }
             showMore(menu, rest.isNotEmpty())
             return result
         }
@@ -118,13 +120,20 @@ object SelectionMenu {
         mode.finish()
     }
 
-    /** Hides what will not fit, and returns it in Android's order, each with how to press it. */
-    private fun foldMenu(menu: Menu, press: (MenuItem) -> Unit): List<Entry> {
+    /**
+     * Hides what will not fit, and returns it in Android's order, each with how to press it. Android
+     * prepares the same menu again when the selection changes, so what was [hidden] last time is
+     * shown first, or it would be on neither the bar nor the list.
+     */
+    private fun foldMenu(view: View, menu: Menu, hidden: MutableList<MenuItem>, press: (MenuItem) -> Unit): List<Entry> {
+        hidden.forEach { it.isVisible = true }
+        hidden.clear()
         val items = (0 until menu.size()).map { menu.getItem(it) }.filter { it.itemId != MORE }
         items.filter { it.intent?.component?.packageName in NOT_SHOWN }.forEach { it.isVisible = false }
         val shown = items.filter { it.isVisible && it.isEnabled }.sortedBy { it.order }
-        return shown.drop(KEEP).map { item ->
+        return shown.drop(if (drawsItsOwnOverflow(view)) shown.size else KEEP).map { item ->
             item.isVisible = false
+            hidden += item
             Entry(item.title ?: "") { item.isVisible = true; press(item) }
         }
     }
@@ -169,6 +178,13 @@ object SelectionMenu {
         }
         return out
     }
+
+    /**
+     * KompaktOS is LineageOS, whose bar has a ⋮ of its own, so nothing needs folding there. Any other
+     * system is taken for Mudita's: an item folded needlessly costs a press, one left out is gone.
+     */
+    private fun drawsItsOwnOverflow(view: View): Boolean =
+        view.context.packageManager.hasSystemFeature("org.lineageos.android")
 
     private fun showMore(menu: Menu, wanted: Boolean) {
         val more = menu.findItem(MORE)

@@ -166,6 +166,12 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
         mmsSizeDialog.adapter.setData(R.array.mms_sizes, R.array.mms_sizes_ids)
         messageLinkHandlingDialog.adapter.setData(R.array.messageLinkHandlings, R.array.messageLinkHandling_ids)
 
+        // The setup guide hides its DuraSpeed page by the same check, so the two always agree.
+        val context = binding.preferences.context
+        if (com.wanderwildwood.kotozute.feature.main.DuraSpeed.isKompakt(context)) {
+            binding.signalKeepConnected.summary = context.getString(R.string.settings_signal_keep_summary) +
+                " " + context.getString(R.string.settings_signal_keep_duraspeed)
+        }
     }
 
     override fun onDetach(view: View) {

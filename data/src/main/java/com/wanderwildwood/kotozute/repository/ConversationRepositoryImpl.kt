@@ -314,11 +314,15 @@ class ConversationRepositoryImpl @Inject constructor(
                 Pair(conversation, conversationLastSmsSender)
             }
 
-    override fun getConversations(vararg threadIds: Long): RealmResults<Conversation> =
-        Realm.getDefaultInstance()
-            .where(Conversation::class.java)
-            .anyOf("id", threadIds)
-            .findAll()
+    override fun getConversationsSnapshot(vararg threadIds: Long): List<Conversation> =
+        Realm.getDefaultInstance().use { realm ->
+            // This thread's copy can be behind what another thread has just written.
+            realm.refresh()
+            realm.where(Conversation::class.java)
+                .anyOf("id", threadIds)
+                .findAll()
+                .let(realm::copyFromRealm)
+        }
 
     override fun getUnmanagedConversations(): Observable<List<Conversation>> =
         Realm.getDefaultInstance().let { realm->

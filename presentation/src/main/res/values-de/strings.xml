@@ -373,6 +373,8 @@
     <string name="message_content_filters_dialog_regex_switch">Regulärer Ausdruck</string>
     <string name="message_content_filters_dialog_contacts_switch">Inklusive Kontakte</string>
     <string name="message_content_filters_dialog_create">Erstellen</string>
+    <string name="message_content_filters_dialog_error_empty">Gib ein Wort, einen Ausdruck oder einen regulären Ausdruck ein</string>
+    <string name="message_content_filters_dialog_error_invalid_regex">Dieser reguläre Ausdruck ist ungültig</string>
     <string name="all_conversations_widget_title">Alle Unterhaltungen</string>
     <string name="button_clear">Leeren</string>
     <plurals name="toast_archived">

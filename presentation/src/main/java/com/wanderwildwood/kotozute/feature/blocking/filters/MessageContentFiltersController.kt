@@ -18,6 +18,8 @@
  */
 package com.wanderwildwood.kotozute.feature.blocking.filters
 
+import android.content.DialogInterface
+import androidx.core.widget.doAfterTextChanged
 import android.view.LayoutInflater
 import android.view.View
 import androidx.appcompat.app.AlertDialog
@@ -33,6 +35,7 @@ import com.wanderwildwood.kotozute.common.util.extensions.turnsAPageOnSwipe
 import com.wanderwildwood.kotozute.common.widget.PreferenceView
 import com.wanderwildwood.kotozute.injection.appComponent
 import com.wanderwildwood.kotozute.model.MessageContentFilterData
+import com.wanderwildwood.kotozute.util.tryOrNull
 import io.reactivex.Observable
 import io.reactivex.subjects.PublishSubject
 import io.reactivex.subjects.Subject
@@ -100,27 +103,47 @@ class MessageContentFiltersController : QkController<MessageContentFiltersView, 
 
         val dialog = activity!!.einkDialog()
                 .setView(layout)
-                .setPositiveButton(R.string.message_content_filters_dialog_create) { _, _ ->
-                    var text = dialogBinding.input.text.toString();
-                    if (!text.isBlank()) {
-                        if (!dialogBinding.regexp.checkbox.isChecked) text = text.trim()
-                        saveFilterSubject.onNext(
-                            MessageContentFilterData(
-                                text,
-                                dialogBinding.caseSensitivity.checkbox.isChecked && !dialogBinding.regexp.checkbox.isChecked,
-                                dialogBinding.regexp.checkbox.isChecked,
-                                dialogBinding.contacts.checkbox.isChecked
-                            )
-                        )
-                    }
-                }
+                .setPositiveButton(R.string.message_content_filters_dialog_create, null)
                 .setNegativeButton(R.string.button_cancel) { _, _ -> }
         // The words are what the dialog is for: the cursor goes in and the keyboard comes up, asked
         // by the window itself (a request from the field alone is dropped while the window is new).
         val alert = dialog.create()
         alert.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         alert.show()
+        // Set after show(), so that a filter that cannot be saved keeps the dialog open and says why.
+        alert.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            if (saveFilterIfValid(dialogBinding)) alert.dismiss()
+        }
+        dialogBinding.input.doAfterTextChanged {
+            dialogBinding.dialogTitle.setText(R.string.message_content_filters_dialog_title)
+        }
         dialogBinding.input.requestFocus()
+    }
+
+    private fun saveFilterIfValid(dialogBinding: MessageContentFiltersAddDialogBinding): Boolean {
+        val isRegex = dialogBinding.regexp.checkbox.isChecked
+        val text = dialogBinding.input.text.toString().trim()
+        val problem = when {
+            text.isEmpty() -> R.string.message_content_filters_dialog_error_empty
+            // Not logged: the pattern is the person's own words.
+            isRegex && tryOrNull(logOnError = false) { Regex(text) } == null ->
+                R.string.message_content_filters_dialog_error_invalid_regex
+            else -> null
+        }
+        if (problem != null) {
+            // In the title's place: the field's own error bubble would cover the buttons.
+            dialogBinding.dialogTitle.setText(problem)
+            return false
+        }
+        saveFilterSubject.onNext(
+            MessageContentFilterData(
+                text,
+                dialogBinding.caseSensitivity.checkbox.isChecked && !isRegex,
+                isRegex,
+                dialogBinding.contacts.checkbox.isChecked
+            )
+        )
+        return true
     }
 
 }

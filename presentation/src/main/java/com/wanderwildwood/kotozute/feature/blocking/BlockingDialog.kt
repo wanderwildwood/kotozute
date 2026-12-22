@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import com.wanderwildwood.kotozute.common.util.einkDialog
+import timber.log.Timber
 
 // TODO: Once we have a custom dialog based on conductor, turn this into a controller
 class BlockingDialog @Inject constructor(
@@ -58,12 +59,13 @@ class BlockingDialog @Inject constructor(
         onBlocked: () -> Unit = {}
     ) = GlobalScope.launch {
         val addresses = conversationIds.toLongArray()
-                .let { conversationRepo.getConversations(*it) }
+                .let { conversationRepo.getConversationsSnapshot(*it) }
                 .flatMap { conversation -> conversation.recipients }
                 .map { it.address }
                 .distinct()
 
         if (addresses.isEmpty()) {
+            Timber.w("No addresses found for ${conversationIds.size} conversations, nothing to block or unblock")
             return@launch
         }
 

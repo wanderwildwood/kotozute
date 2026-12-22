@@ -26,7 +26,6 @@ import com.wanderwildwood.kotozute.common.Navigator
 import com.wanderwildwood.kotozute.common.base.QkPresenter
 import com.wanderwildwood.kotozute.common.util.DateFormatter
 import com.wanderwildwood.kotozute.common.util.extensions.makeToast
-import com.wanderwildwood.kotozute.interactor.PerformBackup
 import com.wanderwildwood.kotozute.repository.BackupRepository
 import com.wanderwildwood.kotozute.util.Preferences
 import io.reactivex.android.schedulers.AndroidSchedulers
@@ -40,7 +39,6 @@ class BackupPresenter @Inject constructor(
     private val context: Context,
     private val dateFormatter: DateFormatter,
     private val navigator: Navigator,
-    private val performBackup: PerformBackup,
     private val prefs: Preferences
 ) : QkPresenter<BackupView, BackupState>(BackupState()) {
 
@@ -97,7 +95,7 @@ class BackupPresenter @Inject constructor(
                             val gone = prefs.backupDirectory.get() != android.net.Uri.EMPTY
                             newState { copy(showLocationRationale = true, locationGone = gone) }
                         }
-                        else -> performBackup.execute(Unit)
+                        else -> BackupNowService.start(context)
                     }
                 }
 

@@ -334,6 +334,9 @@
         <service android:name="com.android.mms.transaction.TransactionService" />
         <service android:name=".feature.backup.RestoreBackupService" />
         <service
+            android:name=".feature.backup.BackupNowService"
+            android:exported="false" />
+        <service
             android:name=".feature.desktopsync.DesktopSyncService"
             android:foregroundServiceType="dataSync"
             android:exported="false" />

@@ -20,6 +20,7 @@ package com.wanderwildwood.kotozute.injection.android
 
 import dagger.Module
 import dagger.android.ContributesAndroidInjector
+import com.wanderwildwood.kotozute.feature.backup.BackupNowService
 import com.wanderwildwood.kotozute.feature.backup.RestoreBackupService
 import com.wanderwildwood.kotozute.feature.desktopsync.DesktopSyncService
 import com.wanderwildwood.kotozute.feature.signal.SignalStreamService
@@ -46,6 +47,10 @@ abstract class ServiceBuilderModule {
     @ActivityScope
     @ContributesAndroidInjector
     abstract fun bindRestoreBackupService(): RestoreBackupService
+
+    @ActivityScope
+    @ContributesAndroidInjector
+    abstract fun bindBackupNowService(): BackupNowService
 
     @ActivityScope
     @ContributesAndroidInjector

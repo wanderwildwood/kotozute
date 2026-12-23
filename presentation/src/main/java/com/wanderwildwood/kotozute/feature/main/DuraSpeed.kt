@@ -58,6 +58,15 @@ object DuraSpeed {
         true
     }.getOrDefault(false)
 
+    /**
+     * Whether this is a Kompakt with MuditaOS, whose panel shows a clock and how many messages are unread, and no
+     * notification with its buttons. DuraSpeed alone does not say so: other makers' phones have it too.
+     */
+    fun isMuditaOs(context: Context): Boolean = isMuditaOs(Build.MANUFACTURER, isKompakt(context))
+
+    internal fun isMuditaOs(maker: String?, hasDuraSpeed: Boolean): Boolean =
+        maker.equals("Mudita", ignoreCase = true) && hasDuraSpeed
+
     /** The newest force-stop by the system since [after], or null. Android 11 and later. */
     fun lastStop(context: Context, after: Long): Long? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null

@@ -42,6 +42,7 @@ import io.reactivex.subjects.PublishSubject
 import io.reactivex.subjects.Subject
 import javax.inject.Inject
 import com.wanderwildwood.kotozute.databinding.NotificationPrefsActivityBinding
+import com.wanderwildwood.kotozute.feature.main.DuraSpeed
 
 class NotificationPrefsActivity : QkThemedActivity(), NotificationPrefsView {
 
@@ -54,6 +55,10 @@ class NotificationPrefsActivity : QkThemedActivity(), NotificationPrefsView {
     override val preferenceClickIntent: Subject<PreferenceView> = PublishSubject.create()
     override val previewModeSelectedIntent by lazy { previewModeDialog.adapter.menuItemClicks }
     override val ringtoneSelectedIntent: Subject<String> = PublishSubject.create()
+
+    /** MuditaOS shows no notification with its buttons, so choosing them would change nothing there. */
+    private val hidesButtons by lazy { DuraSpeed.isMuditaOs(this) }
+
     override val actionsSelectedIntent by lazy { actionsDialog.adapter.menuItemClicks }
 
     private val viewModel by lazy {
@@ -105,12 +110,13 @@ class NotificationPrefsActivity : QkThemedActivity(), NotificationPrefsView {
         binding.vibration.checkbox.isChecked = state.vibrationEnabled
         binding.ringtone.summary = state.ringtoneName
 
-        binding.actionsTitle.isVisible = state.threadId == 0L
-        binding.action1.isVisible = state.threadId == 0L
+        val buttonsShow = state.threadId == 0L && !hidesButtons
+        binding.actionsTitle.isVisible = buttonsShow
+        binding.action1.isVisible = buttonsShow
         binding.action1.summary = state.action1Summary
-        binding.action2.isVisible = state.threadId == 0L
+        binding.action2.isVisible = buttonsShow
         binding.action2.summary = state.action2Summary
-        binding.action3.isVisible = state.threadId == 0L
+        binding.action3.isVisible = buttonsShow
         binding.action3.summary = state.action3Summary
 
         binding.qkreplyTitle.isVisible = state.threadId == 0L

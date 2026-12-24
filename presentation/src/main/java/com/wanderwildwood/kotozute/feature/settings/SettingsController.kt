@@ -32,6 +32,7 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.View
 import android.widget.Toast
+import com.wanderwildwood.kotozute.common.DarkMode
 import com.wanderwildwood.kotozute.feature.extensions.isEmojiOnly
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
@@ -615,6 +616,7 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
         binding.silenceUnknownSenders.checkbox.isChecked = state.silenceUnknownSenders
         binding.keepDeleted.checkbox.isChecked = state.keepDeleted
         binding.deleted.setVisible(state.keepDeleted || state.deletedHasAny)
+        binding.darkMode.setVisible(DarkMode.ownSwitch(context))
         binding.darkMode.checkbox.isChecked = state.darkMode
         binding.lockScreen.checkbox.isChecked = state.lockScreenEnabled
         // Shown when Glance is installed, or when somebody set the switch on (so it can still be
@@ -631,6 +633,7 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
         binding.signatureEnabled.setVisible(state.signature.isNotBlank())
         binding.signatureEnabled.checkbox.isChecked = state.signatureEnabled
 
+        binding.textSize.setVisible(!DarkMode.phoneDecides(context))
         binding.textSize.summary = state.textSizeSummary
         textSizeDialog.adapter.selectedItem = state.textSizeId
 

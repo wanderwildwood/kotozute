@@ -29,7 +29,7 @@ Measured against the stock app rather than guessed at:
 - Sender names always bold; message previews bold only when unread
 - Every screen is set in the phone's own font. No typeface for text is bundled
 - Black and white only. E-ink dithers color to muddy gray, so the accent-color system always resolves to black
-- Dark mode is a switch in Settings, and the app also follows the phone's own dark setting. Pictures keep their colors
+- Dark mode is a switch in Settings, and the app also follows the phone's own dark setting. On KompaktOS the phone's own dark mode and text size are used, and those two rows are not shown. Pictures keep their colors
 - Consistent icon weights, and chevrons on navigable settings rows
 
 ## Desktop Sync

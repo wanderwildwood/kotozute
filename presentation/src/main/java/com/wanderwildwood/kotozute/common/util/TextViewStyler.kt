@@ -23,6 +23,7 @@ import android.util.AttributeSet
 import android.widget.EditText
 import android.widget.TextView
 import com.wanderwildwood.kotozute.R
+import com.wanderwildwood.kotozute.common.shownTextSize
 import com.wanderwildwood.kotozute.common.util.TextViewStyler.Companion.SIZE_PRIMARY
 import com.wanderwildwood.kotozute.common.util.TextViewStyler.Companion.SIZE_SECONDARY
 import com.wanderwildwood.kotozute.common.util.TextViewStyler.Companion.SIZE_TERTIARY
@@ -206,7 +207,7 @@ class TextViewStyler @Inject constructor(
      * @see SIZE_TOOLBAR
      */
     fun setTextSize(textView: TextView, textSizeAttr: Int) {
-        sizeFor(textSizeAttr, prefs.textSize.get())?.let { textView.textSize = it }
+        sizeFor(textSizeAttr, prefs.shownTextSize(textView.context))?.let { textView.textSize = it }
     }
 
 }

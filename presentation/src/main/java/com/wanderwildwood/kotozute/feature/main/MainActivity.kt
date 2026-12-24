@@ -50,6 +50,7 @@ import com.jakewharton.rxbinding2.view.clicks
 import com.jakewharton.rxbinding2.widget.textChanges
 import com.uber.autodispose.android.lifecycle.scope
 import com.uber.autodispose.autoDisposable
+import com.wanderwildwood.kotozute.common.shownTextSize
 import dagger.android.AndroidInjection
 import com.wanderwildwood.kotozute.R
 import com.wanderwildwood.kotozute.common.Navigator
@@ -204,7 +205,7 @@ class MainActivity : QkThemedActivity(), MainView {
             prefs.signalOpensFirst.get()
 
     private fun setupFilterTabs() {
-        binding.filterTabs.textSizePref = prefs.textSize.get()
+        binding.filterTabs.textSizePref = prefs.shownTextSize(this)
         binding.filterAll.setOnClickListener {
             selectFilterTab(0)
             filterChangedIntent.onNext(0)

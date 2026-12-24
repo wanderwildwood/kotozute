@@ -13,6 +13,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.activity.result.contract.ActivityResultContracts
 import com.wanderwildwood.kotozute.R
 import com.wanderwildwood.kotozute.common.base.QkThemedActivity
+import com.wanderwildwood.kotozute.common.shownTextSize
 import com.wanderwildwood.kotozute.common.util.extensions.resolveThemeColor
 import com.wanderwildwood.kotozute.common.util.extensions.setVisible
 import com.wanderwildwood.kotozute.databinding.SignalConversationsActivityBinding
@@ -88,7 +89,7 @@ class SignalConversationsActivity : QkThemedActivity() {
             navigator.crossToSmsList()
             finish()
         }
-        binding.filterTabs.textSizePref = prefs.textSize.get()
+        binding.filterTabs.textSizePref = prefs.shownTextSize(this)
         binding.filterAll.setOnClickListener { chooseFilter(FILTER_ALL) }
         binding.filterGroups.setOnClickListener { chooseFilter(FILTER_GROUPS) }
 

@@ -22,13 +22,28 @@ import android.view.View
 import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.WindowInsetsController
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.platform.LocalView
 import java.security.MessageDigest
 import java.util.WeakHashMap
 import java.util.concurrent.Executors
 
 /**
- * Dark mode: white ink on a black page. The Views-only form of the file every app of this
- * shop carries (written from it by shared-dark/tools/views-variant.py; no Compose).
+ * Dark mode: white ink on a black page. The same file in every app of this shop.
  *
  * The apps are drawn in two colours, so dark mode is the same drawing with the two swapped:
  * each window of the app is drawn into a layer, and the layer goes to the screen through a
@@ -37,11 +52,12 @@ import java.util.concurrent.Executors
  * under the bars is now black.
  *
  * What must keep its own colours (a photograph, a map, a code a scanner has to read) is
- * marked: [keep] on a view. It is turned twice, which is where
- * it started. A dialog or popup the app makes calls [window] (or [window]).
+ * marked: [keepColors] on a composable, [keep] on a view. It is turned twice, which is where
+ * it started. A dialog or popup the app makes calls [DarkWindow] (or [window]).
  *
  * What decides, in this order: the app's own switch ([set]), once pressed to something else
- * than the phone says; then the phone's dark setting (KompaktOS); then Home's switch (iori),
+ * than the phone says, except on KompaktOS, whose own dark setting is the only switch
+ * ([ownSwitch]); then the phone's dark setting (KompaktOS); then Home's switch (iori),
  * for a system without one (MuditaOS), asked each time the app comes to the front. Home is
  * heard only when the app holding its provider is Home: its name and its release certificate
  * ([HOME_CERT_SHA256]). With no Home to ask, what was last heard from it is forgotten.
@@ -76,9 +92,8 @@ object DarkMode {
     /** Home's switch as last heard. */
     private const val KEY_HOME = "home_dark"
 
-    /** Whether dark mode is on. */
-    @Volatile
-    var on = false
+    /** Whether dark mode is on. Read in a composable, it redraws what reads it. */
+    var on by mutableStateOf(false)
         private set
 
     private val main = Handler(Looper.getMainLooper())
@@ -147,6 +162,21 @@ object DarkMode {
     }
 
     /**
+     * Whether the app shows a dark switch of its own. Not on KompaktOS (LineageOS): the phone has
+     * a dark setting for every app there, and can turn the colours of a single app around. What
+     * the switch was left at is kept, and does not count there ([decide]). MuditaOS has no dark
+     * setting a person can reach, so the switch stays, as on any other phone.
+     */
+    fun ownSwitch(context: Context): Boolean = !phoneDecides(context)
+
+    /**
+     * KompaktOS (LineageOS): dark mode, text size and the like are set once there, for the whole
+     * phone. An app hides its own setting for such a thing where this is true, and does not count it.
+     */
+    fun phoneDecides(context: Context): Boolean =
+        context.packageManager.hasSystemFeature("org.lineageos.android")
+
+    /**
      * This app's own switch. Pressed to something else than the phone and Home say, it holds
      * until it is pressed back; pressed back, the app follows them again.
      */
@@ -165,7 +195,7 @@ object DarkMode {
 
     private fun decide(context: Context): Boolean {
         val p = prefs(context)
-        return if (p.getBoolean(KEY_OWN, false)) p.getBoolean(KEY_ON, false) else followed(context)
+        return if (p.getBoolean(KEY_OWN, false) && ownSwitch(context)) p.getBoolean(KEY_ON, false) else followed(context)
     }
 
     /** Takes up what the phone and Home say now, unless the app's own switch holds. */
@@ -320,11 +350,12 @@ object DarkMode {
      * certificate and nothing else. A name or an authority alone is not enough: on a phone without
      * Home any app can take them. A debuggable build of this app also hears Home signed with a debug key.
      * Null when there is no telling just now: Home is installed but its provider is not to be found
-     * (as while Home is being updated), or its certificate cannot be read.
+     * (as while Home is being updated), or its certificate cannot be read. [at] is the provider asked:
+     * Home's dark switch, or another of Home's (the Min look's, `MinLook.HOME`).
      */
-    private fun isHome(context: Context): Boolean? {
+    fun isHome(context: Context, at: Uri = HOME): Boolean? {
         val pm = context.packageManager
-        val owner = HOME.authority?.let { pm.resolveContentProvider(it, 0) }?.packageName
+        val owner = at.authority?.let { pm.resolveContentProvider(it, 0) }?.packageName
             ?: return if (installed(pm, HOME_PACKAGE)) null else false
         if (owner != HOME_PACKAGE) return false
         val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
@@ -357,6 +388,56 @@ object DarkMode {
         }
     }.getOrDefault(emptyList())
 }
+
+/** Call at the top of a dialog's or a popup's content, so its window is dark from its first frame. */
+@Composable
+fun DarkWindow() {
+    val view = LocalView.current
+    val on = DarkMode.on
+    SideEffect { if (on) DarkMode.window(view) }
+}
+
+/**
+ * Keeps this composable's own colours in dark mode: a photograph, a map, a barcode or QR code.
+ * It is drawn through the same filter once more, which undoes the window's.
+ */
+fun Modifier.keepColors(): Modifier = drawWithContent {
+    if (!DarkMode.on) {
+        drawContent()
+    } else {
+        drawIntoCanvas { canvas ->
+            canvas.saveLayer(Rect(0f, 0f, size.width, size.height), keepPaint)
+            drawContent()
+            canvas.restore()
+        }
+    }
+}
+
+private val keepPaint = androidx.compose.ui.graphics.Paint().apply {
+    colorFilter = ColorFilter.colorMatrix(
+        ColorMatrix(
+            floatArrayOf(
+                -1f, 0f, 0f, 0f, 255f,
+                0f, -1f, 0f, 0f, 255f,
+                0f, 0f, -1f, 0f, 255f,
+                0f, 0f, 0f, 1f, 0f,
+            )
+        )
+    )
+}
+
+/**
+ * Text-selection handles and the cursor's handle are drawn in a small window of their own,
+ * which the filter does not reach: black on the black page, they could not be seen. Put this
+ * just inside the app's ThemeMMD; the handles are then white while dark mode is on. The
+ * highlight is drawn in the page and turned with it, so it stays the same.
+ */
+@Composable
+fun DarkSelection(content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalTextSelectionColors provides if (DarkMode.on) darkHandles else lightHandles, content = content)
+
+private val lightHandles = TextSelectionColors(handleColor = Color.Black, backgroundColor = Color.Black.copy(alpha = 0.4f))
+private val darkHandles = TextSelectionColors(handleColor = Color.White, backgroundColor = Color.Black.copy(alpha = 0.4f))
 
 /** Starts [DarkMode] before the app's first screen. Declared in the manifest; holds no data. */
 class DarkModeInit : ContentProvider() {

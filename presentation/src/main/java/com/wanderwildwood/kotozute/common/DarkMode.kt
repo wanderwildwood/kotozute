@@ -22,28 +22,13 @@ import android.view.View
 import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.WindowInsetsController
-import androidx.compose.foundation.text.selection.LocalTextSelectionColors
-import androidx.compose.foundation.text.selection.TextSelectionColors
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.platform.LocalView
 import java.security.MessageDigest
 import java.util.WeakHashMap
 import java.util.concurrent.Executors
 
 /**
- * Dark mode: white ink on a black page. The same file in every app of this shop.
+ * Dark mode: white ink on a black page. The Views-only form of the file every app of this
+ * shop carries (written from it by shared-dark/tools/views-variant.py; no Compose).
  *
  * The apps are drawn in two colours, so dark mode is the same drawing with the two swapped:
  * each window of the app is drawn into a layer, and the layer goes to the screen through a
@@ -52,8 +37,8 @@ import java.util.concurrent.Executors
  * under the bars is now black.
  *
  * What must keep its own colours (a photograph, a map, a code a scanner has to read) is
- * marked: [keepColors] on a composable, [keep] on a view. It is turned twice, which is where
- * it started. A dialog or popup the app makes calls [DarkWindow] (or [window]).
+ * marked: [keep] on a view. It is turned twice, which is where
+ * it started. A dialog or popup the app makes calls [window] (or [window]).
  *
  * What decides, in this order: the app's own switch ([set]), once pressed to something else
  * than the phone says, except on KompaktOS, whose own dark setting is the only switch
@@ -92,8 +77,9 @@ object DarkMode {
     /** Home's switch as last heard. */
     private const val KEY_HOME = "home_dark"
 
-    /** Whether dark mode is on. Read in a composable, it redraws what reads it. */
-    var on by mutableStateOf(false)
+    /** Whether dark mode is on. */
+    @Volatile
+    var on = false
         private set
 
     private val main = Handler(Looper.getMainLooper())
@@ -388,56 +374,6 @@ object DarkMode {
         }
     }.getOrDefault(emptyList())
 }
-
-/** Call at the top of a dialog's or a popup's content, so its window is dark from its first frame. */
-@Composable
-fun DarkWindow() {
-    val view = LocalView.current
-    val on = DarkMode.on
-    SideEffect { if (on) DarkMode.window(view) }
-}
-
-/**
- * Keeps this composable's own colours in dark mode: a photograph, a map, a barcode or QR code.
- * It is drawn through the same filter once more, which undoes the window's.
- */
-fun Modifier.keepColors(): Modifier = drawWithContent {
-    if (!DarkMode.on) {
-        drawContent()
-    } else {
-        drawIntoCanvas { canvas ->
-            canvas.saveLayer(Rect(0f, 0f, size.width, size.height), keepPaint)
-            drawContent()
-            canvas.restore()
-        }
-    }
-}
-
-private val keepPaint = androidx.compose.ui.graphics.Paint().apply {
-    colorFilter = ColorFilter.colorMatrix(
-        ColorMatrix(
-            floatArrayOf(
-                -1f, 0f, 0f, 0f, 255f,
-                0f, -1f, 0f, 0f, 255f,
-                0f, 0f, -1f, 0f, 255f,
-                0f, 0f, 0f, 1f, 0f,
-            )
-        )
-    )
-}
-
-/**
- * Text-selection handles and the cursor's handle are drawn in a small window of their own,
- * which the filter does not reach: black on the black page, they could not be seen. Put this
- * just inside the app's ThemeMMD; the handles are then white while dark mode is on. The
- * highlight is drawn in the page and turned with it, so it stays the same.
- */
-@Composable
-fun DarkSelection(content: @Composable () -> Unit) =
-    CompositionLocalProvider(LocalTextSelectionColors provides if (DarkMode.on) darkHandles else lightHandles, content = content)
-
-private val lightHandles = TextSelectionColors(handleColor = Color.Black, backgroundColor = Color.Black.copy(alpha = 0.4f))
-private val darkHandles = TextSelectionColors(handleColor = Color.White, backgroundColor = Color.Black.copy(alpha = 0.4f))
 
 /** Starts [DarkMode] before the app's first screen. Declared in the manifest; holds no data. */
 class DarkModeInit : ContentProvider() {

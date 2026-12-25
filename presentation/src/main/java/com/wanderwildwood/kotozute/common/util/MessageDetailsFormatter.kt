@@ -20,6 +20,7 @@ package com.wanderwildwood.kotozute.common.util
 
 import android.content.Context
 import com.google.android.mms.pdu_alt.MultimediaMessagePdu
+import com.google.android.mms.pdu_alt.PduHeaders
 import com.google.android.mms.pdu_alt.PduPersister
 import com.wanderwildwood.kotozute.R
 import com.wanderwildwood.kotozute.model.Message
@@ -63,8 +64,9 @@ class MessageDetailsFormatter @Inject constructor(
             }
 
             // The message carries each number as whoever sent it wrote it, so they are put in one form here.
+            // A sent one names no sender, only the mark that asks the carrier to fill this phone's number in.
             pdu?.from?.string
-                ?.takeIf { it.isNotBlank() }
+                ?.takeIf { it.isNotBlank() && it != PduHeaders.FROM_INSERT_ADDRESS_TOKEN_STR }
                 ?.let(phoneNumberUtils::displayNumber)
                 ?.let { context.getString(R.string.compose_details_from, it) }
                 ?.let(builder::appendLine)

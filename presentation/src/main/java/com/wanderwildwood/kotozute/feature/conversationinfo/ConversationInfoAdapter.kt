@@ -17,6 +17,7 @@ import com.wanderwildwood.kotozute.common.util.extensions.setVisible
 import com.wanderwildwood.kotozute.extensions.isVideo
 import com.wanderwildwood.kotozute.feature.conversationinfo.ConversationInfoItem.*
 import com.wanderwildwood.kotozute.util.GlideApp
+import com.wanderwildwood.kotozute.util.PhoneNumberUtils
 import io.reactivex.subjects.PublishSubject
 import io.reactivex.subjects.Subject
 import javax.inject.Inject
@@ -26,7 +27,8 @@ import com.wanderwildwood.kotozute.databinding.ConversationMediaListItemBinding
 
 class ConversationInfoAdapter @Inject constructor(
     private val context: Context,
-    private val colors: Colors
+    private val colors: Colors,
+    private val phoneNumberUtils: PhoneNumberUtils
 ) : QkAdapter<ConversationInfoItem, QkViewHolder>() {
 
     val recipientClicks: Subject<Long> = PublishSubject.create()
@@ -133,9 +135,10 @@ class ConversationInfoAdapter @Inject constructor(
                 val recipient = item.value
                 binding.avatar.setRecipient(recipient)
 
-                binding.name.text = recipient.contact?.name ?: recipient.address
+                val number = phoneNumberUtils.displayNumber(recipient.address)
+                binding.name.text = recipient.contact?.name ?: number
 
-                binding.address.text = recipient.address
+                binding.address.text = number
                 binding.address.setVisible(recipient.contact != null)
 
                 binding.add.setVisible(recipient.contact == null)

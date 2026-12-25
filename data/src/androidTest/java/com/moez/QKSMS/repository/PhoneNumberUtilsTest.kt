@@ -21,6 +21,7 @@ package com.wanderwildwood.kotozute.repository
 import androidx.test.InstrumentationRegistry
 import androidx.test.runner.AndroidJUnit4
 import com.wanderwildwood.kotozute.util.PhoneNumberUtils
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -67,6 +68,25 @@ class PhoneNumberUtilsTest {
     @Test
     fun compare_unequalNumbers_returnsFalse() {
         assertFalse(phoneNumberUtils.compare("123 456 7890", "234 567 8901"))
+    }
+
+    @Test
+    fun displayNumber_howeverItWasWritten_isOneForm() {
+        for (written in listOf("+12025550123", "12025550123", "2025550123", "202-555-0123", "(202) 555-0123", "1 202 555 0123")) {
+            assertEquals(written, "(202) 555-0123", phoneNumberUtils.displayNumber(written))
+        }
+    }
+
+    @Test
+    fun displayNumber_fromAnotherCountry_keepsItsCountryCode() {
+        assertEquals("+44 20 7946 0958", phoneNumberUtils.displayNumber("+442079460958"))
+    }
+
+    @Test
+    fun displayNumber_notAWholeNumber_staysAsItIs() {
+        for (written in listOf("72345", "MyBank", "ada@example.com", "1-800-FLOWERS", "")) {
+            assertEquals(written, phoneNumberUtils.displayNumber(written))
+        }
     }
 
 }

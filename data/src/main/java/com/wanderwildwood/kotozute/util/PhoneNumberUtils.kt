@@ -68,6 +68,21 @@ class PhoneNumberUtils @Inject constructor(context: Context) {
         return PhoneNumberUtils.formatNumber(number.toString(), countryCode) ?: number.toString()
     }
 
+    /**
+     * [number] in the one form its country uses, however it was written: "+12025550123", "12025550123" and
+     * "202-555-0123" are all "(202) 555-0123" on a phone set to the United States. A number from another country keeps
+     * its country code. What is not a whole phone number (a short code, a sender's name, an email address) stays as it is.
+     */
+    fun displayNumber(number: String): String {
+        if (number.any { it.isLetter() }) return number
+        val parsed = parse(number)?.takeIf(phoneNumberUtil::isValidNumber) ?: return number
+        val isHome = parsed.countryCode == phoneNumberUtil.getCountryCodeForRegion(countryCode)
+        return phoneNumberUtil.format(
+            parsed,
+            if (isHome) PhoneNumberUtil.PhoneNumberFormat.NATIONAL else PhoneNumberUtil.PhoneNumberFormat.INTERNATIONAL
+        )
+    }
+
     // Android's stripSeparators() removes letters too, so alphanumeric sender IDs
     // collapsed together and different senders compared as equal.
     fun normalizeNumber(number: String): String =

@@ -19,18 +19,19 @@
 package com.wanderwildwood.kotozute.common.util
 
 import android.content.Context
-import com.google.android.mms.pdu_alt.EncodedStringValue
 import com.google.android.mms.pdu_alt.MultimediaMessagePdu
 import com.google.android.mms.pdu_alt.PduPersister
 import com.wanderwildwood.kotozute.R
 import com.wanderwildwood.kotozute.model.Message
+import com.wanderwildwood.kotozute.util.PhoneNumberUtils
 import com.wanderwildwood.kotozute.util.tryOrNull
 import java.util.Locale
 import javax.inject.Inject
 
 class MessageDetailsFormatter @Inject constructor(
     private val context: Context,
-    private val dateFormatter: DateFormatter
+    private val dateFormatter: DateFormatter,
+    private val phoneNumberUtils: PhoneNumberUtils
 ) {
 
     fun format(message: Message): String {
@@ -45,11 +46,13 @@ class MessageDetailsFormatter @Inject constructor(
         if (message.isSms()) {
             message.address
                 .takeIf { it.isNotBlank() && !message.isMe() }
+                ?.let(phoneNumberUtils::displayNumber)
                 ?.let { context.getString(R.string.compose_details_from, it) }
                 ?.let(builder::appendLine)
 
             message.address
                 .takeIf { it.isNotBlank() && message.isMe() }
+                ?.let(phoneNumberUtils::displayNumber)
                 ?.let { context.getString(R.string.compose_details_to, it) }
                 ?.let(builder::appendLine)
         } else {
@@ -59,13 +62,16 @@ class MessageDetailsFormatter @Inject constructor(
                         as MultimediaMessagePdu
             }
 
+            // The message carries each number as whoever sent it wrote it, so they are put in one form here.
             pdu?.from?.string
                 ?.takeIf { it.isNotBlank() }
+                ?.let(phoneNumberUtils::displayNumber)
                 ?.let { context.getString(R.string.compose_details_from, it) }
                 ?.let(builder::appendLine)
 
             pdu?.to
-                ?.let(EncodedStringValue::concat)
+                ?.mapNotNull { it?.string }
+                ?.joinToString("; ", transform = phoneNumberUtils::displayNumber)
                 ?.takeIf { it.isNotBlank() }
                 ?.let { context.getString(R.string.compose_details_to, it) }
                 ?.let(builder::appendLine)

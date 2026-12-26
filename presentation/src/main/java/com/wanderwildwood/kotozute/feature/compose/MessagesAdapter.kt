@@ -135,6 +135,17 @@ internal fun shouldShowSim(
     return subId != previousSubId || isNewest
 }
 
+/**
+ * The SIM number to name in a message's status line, or null to leave the line as it is.
+ *
+ * Only for a message that was tapped, and only on a phone with more than one SIM: the lines
+ * that show by themselves stay short. Pure for the same reason as [shouldShowSim].
+ */
+internal fun simForStatus(tapped: Boolean, simCount: Int, simSlotIndex: Int?): Int? {
+    if (!tapped || simCount <= 1) return null
+    return simSlotIndex?.takeIf { it >= 0 }?.plus(1)
+}
+
 class MessagesAdapter @Inject constructor(
     subscriptionManager: SubscriptionManagerCompat,
     private val context: Context,
@@ -572,7 +583,7 @@ class MessagesAdapter @Inject constructor(
         next: Message?
     ) {
         holder.status.apply {
-            text = when {
+            val statusText = when {
                 message.isSending() -> context.getString(R.string.message_status_sending)
                 // Read outranks delivered, and carries no time of its own: the report says
                 // that it was read, never when.
@@ -591,6 +602,15 @@ class MessagesAdapter @Inject constructor(
                     contactCache[message.address]?.getDisplayName() ?: message.address
                 else -> dateFormatter.getTimestamp(message.date)
             }
+
+            val simNumber = simForStatus(
+                tapped = expanded[message.id] == true,
+                simCount = subs.size,
+                simSlotIndex = subs.find { it.subscriptionId == message.subId }?.simSlotIndex
+            )
+            text = simNumber
+                ?.let { context.getString(R.string.message_status_with_sim, statusText, it) }
+                ?: statusText
 
             val age = TimeUnit.MILLISECONDS.toMinutes(
                 System.currentTimeMillis() - message.date

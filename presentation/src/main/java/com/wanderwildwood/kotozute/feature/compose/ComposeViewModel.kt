@@ -714,7 +714,10 @@ class ComposeViewModel @Inject constructor(
                 .withLatestFrom(view.messagesSelectedIntent) { _, messages -> messages }
                 .mapNotNull { messages -> messages.firstOrNull().also { view.clearSelection() } }
                 .mapNotNull(messageRepo::getMessage)
-                .map(messageDetailsFormatter::format)
+                .withLatestFrom(conversation) { message, conversation ->
+                    val people = if (conversation.isValid) conversation.recipients else emptyList()
+                    messageDetailsFormatter.format(message, people)
+                }
                 .autoDisposable(view.scope())
                 .subscribe { view.showDetails(it) }
 

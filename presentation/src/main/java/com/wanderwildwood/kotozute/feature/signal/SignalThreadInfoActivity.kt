@@ -19,6 +19,7 @@ import com.wanderwildwood.kotozute.common.base.QkThemedActivity
 import com.wanderwildwood.kotozute.common.util.DateFormatter
 import com.wanderwildwood.kotozute.common.util.ArmedWatch
 import com.wanderwildwood.kotozute.common.util.DialogArmed
+import com.wanderwildwood.kotozute.common.util.PeopleOrder
 import com.wanderwildwood.kotozute.common.util.einkDialog
 import com.wanderwildwood.kotozute.common.util.wholeTitle
 import com.wanderwildwood.kotozute.common.util.extensions.setVisible
@@ -475,7 +476,7 @@ class SignalThreadInfoActivity : QkThemedActivity() {
 
             // Only a group has members worth listing; a one-to-one thread's other party is
             // the name at the top of this screen.
-            val members = names.values.filter { it.isNotBlank() }.distinct().sorted()
+            val members = PeopleOrder.shownNames(names.values.filter { it.isNotBlank() }.distinct())
             val isGroup = thread.kind == "group" && members.isNotEmpty()
             binding.membersHeading.setVisible(isGroup)
             binding.members.setVisible(isGroup)

@@ -24,6 +24,7 @@ import com.google.android.mms.pdu_alt.PduHeaders
 import com.google.android.mms.pdu_alt.PduPersister
 import com.wanderwildwood.kotozute.R
 import com.wanderwildwood.kotozute.model.Message
+import com.wanderwildwood.kotozute.model.Recipient
 import com.wanderwildwood.kotozute.util.PhoneNumberUtils
 import com.wanderwildwood.kotozute.util.tryOrNull
 import java.util.Locale
@@ -35,7 +36,8 @@ class MessageDetailsFormatter @Inject constructor(
     private val phoneNumberUtils: PhoneNumberUtils
 ) {
 
-    fun format(message: Message): String {
+    /** @param people who is in the conversation, for the names that go with the numbers. */
+    fun format(message: Message, people: List<Recipient>): String {
         val builder = StringBuilder()
 
         message.type
@@ -47,13 +49,13 @@ class MessageDetailsFormatter @Inject constructor(
         if (message.isSms()) {
             message.address
                 .takeIf { it.isNotBlank() && !message.isMe() }
-                ?.let(phoneNumberUtils::displayNumber)
+                ?.let { person(it, people) }
                 ?.let { context.getString(R.string.compose_details_from, it) }
                 ?.let(builder::appendLine)
 
             message.address
                 .takeIf { it.isNotBlank() && message.isMe() }
-                ?.let(phoneNumberUtils::displayNumber)
+                ?.let { person(it, people) }
                 ?.let { context.getString(R.string.compose_details_to, it) }
                 ?.let(builder::appendLine)
         } else {
@@ -67,13 +69,14 @@ class MessageDetailsFormatter @Inject constructor(
             // A sent one names no sender, only the mark that asks the carrier to fill this phone's number in.
             pdu?.from?.string
                 ?.takeIf { it.isNotBlank() && it != PduHeaders.FROM_INSERT_ADDRESS_TOKEN_STR }
-                ?.let(phoneNumberUtils::displayNumber)
+                ?.let { person(it, people) }
                 ?.let { context.getString(R.string.compose_details_from, it) }
                 ?.let(builder::appendLine)
 
             pdu?.to
                 ?.mapNotNull { it?.string }
-                ?.joinToString("; ", transform = phoneNumberUtils::displayNumber)
+                ?.filter { it.isNotBlank() }
+                ?.let { everybody(it, people) }
                 ?.takeIf { it.isNotBlank() }
                 ?.let { context.getString(R.string.compose_details_to, it) }
                 ?.let(builder::appendLine)
@@ -110,5 +113,18 @@ class MessageDetailsFormatter @Inject constructor(
 
         return builder.toString().trim()
     }
+
+    /** Several people go one to a line, in the order the conversation's own page lists them. */
+    private fun everybody(numbers: List<String>, people: List<Recipient>): String {
+        if (numbers.size == 1) return person(numbers.single(), people)
+        return PeopleOrder.sorted(numbers, { nameOf(it, people) }, phoneNumberUtils::displayNumber)
+            .joinToString("") { "\n" + person(it, people) }
+    }
+
+    private fun person(number: String, people: List<Recipient>): String =
+        listOfNotNull(nameOf(number, people), phoneNumberUtils.displayNumber(number)).joinToString(", ")
+
+    private fun nameOf(number: String, people: List<Recipient>): String? =
+        people.firstOrNull { phoneNumberUtils.compare(it.address, number) }?.contact?.name?.takeIf { it.isNotBlank() }
 
 }

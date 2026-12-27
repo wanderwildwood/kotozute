@@ -26,6 +26,7 @@ import com.wanderwildwood.kotozute.R
 import com.wanderwildwood.kotozute.common.Navigator
 import com.wanderwildwood.kotozute.common.base.QkPresenter
 import com.wanderwildwood.kotozute.common.util.ClipboardUtils
+import com.wanderwildwood.kotozute.common.util.PeopleOrder
 import com.wanderwildwood.kotozute.common.util.extensions.makeToast
 import com.wanderwildwood.kotozute.extensions.asObservable
 import com.wanderwildwood.kotozute.extensions.mapNotNull
@@ -39,6 +40,7 @@ import com.wanderwildwood.kotozute.manager.PermissionManager
 import com.wanderwildwood.kotozute.model.Conversation
 import com.wanderwildwood.kotozute.repository.ConversationRepository
 import com.wanderwildwood.kotozute.repository.MessageRepository
+import com.wanderwildwood.kotozute.util.PhoneNumberUtils
 import io.reactivex.android.schedulers.AndroidSchedulers
 import io.reactivex.rxkotlin.Observables
 import io.reactivex.rxkotlin.plusAssign
@@ -58,7 +60,8 @@ class ConversationInfoPresenter @Inject constructor(
     private val markArchived: MarkArchived,
     private val markUnarchived: MarkUnarchived,
     private val navigator: Navigator,
-    private val permissionManager: PermissionManager
+    private val permissionManager: PermissionManager,
+    private val phoneNumberUtils: PhoneNumberUtils
 ) : QkPresenter<ConversationInfoView, ConversationInfoState>(
         ConversationInfoState(threadId = threadId)
 ) {
@@ -94,7 +97,11 @@ class ConversationInfoPresenter @Inject constructor(
                         return@combineLatest
                     }
 
-                    data += conversation.recipients.map(::ConversationInfoRecipient)
+                    data += PeopleOrder.sorted(
+                            conversation.recipients,
+                            name = { it.contact?.name },
+                            number = { phoneNumberUtils.displayNumber(it.address) }
+                    ).map(::ConversationInfoRecipient)
                     data += ConversationInfoItem.ConversationInfoSettings(
                             name = conversation.name,
                             recipients = conversation.recipients,

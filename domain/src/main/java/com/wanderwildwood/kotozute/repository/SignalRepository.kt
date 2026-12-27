@@ -1003,13 +1003,15 @@ interface SignalRepository {
         /** OFF, ON or APPROVAL. */
         val link: String,
         /** The invitation link, when there is one. */
-        val linkUrl: String?
+        val linkUrl: String?,
+        /** An administrator has ended it, for good. Nothing but [title] is known then. */
+        val ended: Boolean = false
     )
 
     data class GroupMember(val aci: String, val name: String, val admin: Boolean = false, val self: Boolean = false)
 
     /** How a change to a group went. */
-    enum class GroupEditResult { DONE, UNNEEDED, NOT_ALLOWED, NOT_A_MEMBER, FAILED }
+    enum class GroupEditResult { DONE, UNNEEDED, NOT_ALLOWED, NOT_A_MEMBER, ENDED, FAILED }
 
     /** The group [threadKey] is, as the server has it now; null when it could not be read. Blocking. */
     fun groupInfo(threadKey: String): GroupInfo?
@@ -1018,7 +1020,20 @@ interface SignalRepository {
     fun describeGroup(threadKey: String, text: String): GroupEditResult
     /** Adds people; anybody whose profile key this phone lacks is invited instead. */
     fun addToGroup(threadKey: String, acis: List<String>): GroupEditResult
-    fun removeFromGroup(threadKey: String, aci: String): GroupEditResult
+    /**
+     * Removes somebody. With [deleteMessages], also asks their Signal to delete the group's
+     * messages: only for somebody [whoCannotDeleteGroupMessages] does not name.
+     */
+    fun removeFromGroup(threadKey: String, aci: String, deleteMessages: Boolean = false): GroupEditResult
+    /**
+     * Ends the group for everybody, for good; only an administrator may. With [deleteMessages],
+     * also deletes its messages here and asks every member's Signal to do the same.
+     */
+    fun endGroup(threadKey: String, deleteMessages: Boolean): GroupEditResult
+    /** Which of these people's Signal cannot delete a group's messages when asked, or could not be asked. Blocking. */
+    fun whoCannotDeleteGroupMessages(acis: List<String>): List<String>
+    /** Whether [threadKey] is a group an administrator has ended. */
+    fun isGroupEnded(threadKey: String): Boolean
     fun setGroupAdmin(threadKey: String, aci: String, admin: Boolean): GroupEditResult
     fun setEditInfoAdminsOnly(threadKey: String, on: Boolean): GroupEditResult
     fun setAddMembersAdminsOnly(threadKey: String, on: Boolean): GroupEditResult
@@ -1313,7 +1328,7 @@ interface SignalRepository {
     fun connectionState(): Observable<ConnectionState>
 
     /** How setting a conversation's disappearing-messages timer went. */
-    enum class TimerSet { SET, NOT_ALLOWED, NOT_A_MEMBER, FAILED }
+    enum class TimerSet { SET, NOT_ALLOWED, NOT_A_MEMBER, ENDED, FAILED }
 
     /** Sets how long messages in [threadKey] last, 0 for ever. Blocks; not the main thread. */
     fun setDisappearingTimer(threadKey: String, seconds: Int): TimerSet

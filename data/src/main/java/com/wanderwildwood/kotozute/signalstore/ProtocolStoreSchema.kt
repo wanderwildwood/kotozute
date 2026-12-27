@@ -22,7 +22,7 @@ package com.wanderwildwood.kotozute.signalstore
  */
 internal object ProtocolStoreSchema {
 
-    const val VERSION = 47
+    const val VERSION = 48
 
     /**
      * One row, enforced. The account is a singleton and a second row would mean two identities
@@ -392,8 +392,9 @@ internal object ProtocolStoreSchema {
      *
      * `endorsements_expiration` is upstream's `GROUP_SEND_ENDORSEMENTS_EXPIRATION`: 0 means none.
      *
-     * ⚠ v47 has never been on a device; `seen_revision` was added to its table before it
-     * shipped. Once it has shipped, a change here is a v48 step.
+     * `ended` is 1 once the server has said an administrator ended the group, which is for good,
+     * and 2 once the ending itself has been read or made here (v48; see
+     * [GroupSendStateStore.ended]). A group never sent to has a row here too once it ends.
      */
     const val GROUP_SEND_STATE = """
         CREATE TABLE group_send_state (
@@ -408,7 +409,8 @@ internal object ProtocolStoreSchema {
           stale INTEGER NOT NULL DEFAULT 0,
           seen_revision INTEGER NOT NULL DEFAULT 0,
           endorsements_expiration INTEGER NOT NULL DEFAULT 0,
-          fetched_at INTEGER NOT NULL
+          fetched_at INTEGER NOT NULL,
+          ended INTEGER NOT NULL DEFAULT 0
         ) STRICT;
     """
 
@@ -1165,6 +1167,9 @@ internal object ProtocolStoreSchema {
          * `KeptCopies.afterFiled`). Its own step, not part of v43: a v43 store is already out
          * on a phone, and v43 will not run there again.
          */
+        /** Whether a group has been ended. See [GROUP_SEND_STATE] and [GroupSendStateStore.ended]. */
+        48 to listOf("ALTER TABLE group_send_state ADD COLUMN ended INTEGER NOT NULL DEFAULT 0;"),
+
         /**
          * What a group send needs, kept locally: the group's members and revision, our
          * distribution id for it, and the members' group send endorsements. Additive; both

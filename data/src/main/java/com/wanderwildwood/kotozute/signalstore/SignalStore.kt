@@ -1620,17 +1620,25 @@ class SignalStore(private val context: Context) {
         val recipients = (outcome.members + concerned).distinct()
             .mapNotNull { org.signal.core.models.ServiceId.parseOrNull(it) }
             .filter { it.toString() != self }
-        runCatching { callSender().sendGroupUpdate(masterKey, recipients, outcome.revision, 0, outcome.signedChange) }
-            .onFailure { Timber.w(it, "signal groups: could not tell the members of a change") }
-        val lines = runCatching {
+        val change = runCatching {
             val params = org.signal.libsignal.zkgroup.groups.GroupSecretParams
                 .deriveFromMasterKey(org.signal.libsignal.zkgroup.groups.GroupMasterKey(masterKey))
             connection.groupOperations.forGroup(params).decryptChange(
                 org.signal.storageservice.storage.protos.groups.GroupChange.ADAPTER.decode(outcome.signedChange),
                 org.whispersystems.signalservice.api.groupsv2.DecryptChangeVerificationMode.alreadyTrusted
-            ).orElse(null)?.let { GroupChangeLines.describe(it, self) }
-        }.getOrNull().orEmpty()
-        return outcome to lines
+            ).orElse(null)?.let { GroupChangeDeleteData.apply(it, edit.asksToDelete()) }
+        }.onFailure { Timber.w(it, "signal groups: could not read our own change back") }.getOrNull()
+        // Asked for only as far as the change the server signed really goes.
+        val deleteData = GroupChangeDeleteData.toDeleteData(change)
+        runCatching {
+            callSender().sendGroupUpdate(
+                masterKey, recipients, outcome.revision, 0, outcome.signedChange, deleteData = deleteData
+            )
+        }.onFailure { Timber.w(it, "signal groups: could not tell the members of a change") }
+        // Only now: until the members have been told, our key for the group is still needed.
+        if (edit is GroupEdit.End) SignalGroups(connection, account, contacts).noteEnded(masterKey, told = true)
+        // The administrators' view: whoever made a change like these is one.
+        return outcome to change?.let { GroupChangeLines.describe(it, self, selfAdmin = true) }.orEmpty()
     }
 
     /**
@@ -2650,6 +2658,24 @@ class SignalStore(private val context: Context) {
         return failure
     }
 
+    /** Whether this person's Signal shows a private reply; see [SignalProfiles.showsPrivateReplies]. */
+    fun showsPrivateReplies(serviceId: String): Boolean? {
+        connection.connect()
+        return SignalProfiles(connection, contacts, account).showsPrivateReplies(serviceId)
+    }
+
+    /** Whether this person's Signal deletes a group's messages when asked; see [SignalProfiles.deletesGroupMessages]. */
+    fun deletesGroupMessages(serviceId: String): Boolean? {
+        connection.connect()
+        return SignalProfiles(connection, contacts, account).deletesGroupMessages(serviceId)
+    }
+
+    /** Whether an administrator has ended this group. Read from what is kept; nothing is asked. */
+    fun isGroupEnded(masterKey: ByteArray): Boolean =
+        runCatching { GroupSendStateStore(database).isEnded(masterKey) }
+            .onFailure { Timber.w(it, "signal groups: could not read whether a group has ended") }
+            .getOrDefault(false)
+
     /**
      * Fetches these people's profiles now, for a conversation that was just opened; see
      * [SignalProfiles.refreshNamesFor]. A changed name is noted through [events] exactly as
@@ -2657,12 +2683,6 @@ class SignalStore(private val context: Context) {
      *
      * @return how many names were learned. Blocking; throws offline.
      */
-    /** Whether this person's Signal shows a private reply; see [SignalProfiles.showsPrivateReplies]. */
-    fun showsPrivateReplies(serviceId: String): Boolean? {
-        connection.connect()
-        return SignalProfiles(connection, contacts, account).showsPrivateReplies(serviceId)
-    }
-
     fun refreshNamesFor(serviceIds: Collection<String>, events: SignalEvents): Int {
         if (serviceIds.isEmpty()) return 0
         connection.connect()

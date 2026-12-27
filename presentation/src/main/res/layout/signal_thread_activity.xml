@@ -331,6 +331,19 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- A group an administrator has ended: in place of the composer, for good. -->
+    <com.wanderwildwood.kotozute.common.widget.QkTextView
+        android:id="@+id/endedText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="16dp"
+        android:text="@string/signal_group_ended_composer"
+        android:textSize="16sp"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/composer"
         android:layout_width="match_parent"

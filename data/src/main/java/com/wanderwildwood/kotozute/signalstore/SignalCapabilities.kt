@@ -9,7 +9,7 @@ package com.wanderwildwood.kotozute.signalstore
  * one place and not the other is not a compile error and not a visible fault -- just peers
  * quietly not using a message shape this device can read.
  *
- * The two APIs want the same seven booleans in different types, so this holds the booleans.
+ * The two APIs want the same eight booleans in different types, so this holds the booleans.
  *
  *   storage                   -- the encrypted storage service (contacts, groups)
  *   versionedExpirationTimer  -- versioned disappearing-message timers
@@ -18,6 +18,8 @@ package com.wanderwildwood.kotozute.signalstore
  *   usernameChangeSyncMessage -- username-change sync messages
  *   optionalPhoneNumber       -- working without a visible phone number
  *   replyPrivately            -- showing a one-to-one reply to a group message
+ *   adminRemoveAndDelete      -- deleting a group's messages when an administrator who ends the
+ *                                group, or removes this account, asks for it
  *
  * ⚠ The first six were all hardcoded true, on the stated grounds that the server refuses the link
  * with `MissingCapability` otherwise. That is not so, and upstream is the proof: its linked
@@ -26,7 +28,7 @@ package com.wanderwildwood.kotozute.signalstore
  * be sent, and promising one it cannot keep does not close the gap -- it just moves the
  * failure to the peer who believed it.
  *
- * Five are genuinely true of this build and stay true. The other two do not:
+ * Six are genuinely true of this build and stay true. The other two do not:
  *
  * - **optionalPhoneNumber** is false, as it is everywhere in Signal except an account that is
  *   actually numberless. This build is not one: [DeviceLinker] stores the provisioning
@@ -49,6 +51,9 @@ internal object SignalCapabilities {
 
     /** True since 1.35.82, which shows the group and the message such a reply answers. */
     private const val REPLY_PRIVATELY = true
+
+    /** True since 1.35.82, which deletes a group's messages here when asked. See [GroupChangeDeleteData]. */
+    private const val ADMIN_REMOVE_AND_DELETE = true
 
     /**
      * Working without a visible phone number. **False**, and unconditionally so.
@@ -73,7 +78,8 @@ internal object SignalCapabilities {
             SPQR,
             USERNAME_CHANGE_SYNC_MESSAGE,
             OPTIONAL_PHONE_NUMBER,
-            REPLY_PRIVATELY
+            REPLY_PRIVATELY,
+            ADMIN_REMOVE_AND_DELETE
         )
 
     /**
@@ -98,7 +104,8 @@ internal object SignalCapabilities {
             SPQR,
             USERNAME_CHANGE_SYNC_MESSAGE,
             OPTIONAL_PHONE_NUMBER,
-            REPLY_PRIVATELY
+            REPLY_PRIVATELY,
+            ADMIN_REMOVE_AND_DELETE
         )
 
     /**
@@ -116,6 +123,7 @@ internal object SignalCapabilities {
             SPQR,
             USERNAME_CHANGE_SYNC_MESSAGE,
             OPTIONAL_PHONE_NUMBER,
-            REPLY_PRIVATELY
+            REPLY_PRIVATELY,
+            ADMIN_REMOVE_AND_DELETE
         )
 }

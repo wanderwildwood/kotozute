@@ -2,6 +2,7 @@ package com.wanderwildwood.kotozute.signalstore
 
 import com.wanderwildwood.kotozute.signalstore.GroupChangeLines.Added
 import com.wanderwildwood.kotozute.signalstore.GroupChangeLines.Admin
+import com.wanderwildwood.kotozute.signalstore.GroupChangeLines.Ended
 import com.wanderwildwood.kotozute.signalstore.GroupChangeLines.Invited
 import com.wanderwildwood.kotozute.signalstore.GroupChangeLines.JoinedByLink
 import com.wanderwildwood.kotozute.signalstore.GroupChangeLines.Left
@@ -68,6 +69,31 @@ class GroupChangeLinesTest {
             listOf(Left(id(alice)), Removed(id(alice), id(bob))),
             GroupChangeLines.describe(change, id(me))
         )
+    }
+
+    @Test
+    fun `ending the group, with and without its messages`() {
+        val change = DecryptedGroupChange(editorServiceIdBytes = alice.bytes(), terminateGroup = true)
+        assertEquals(listOf(Ended(id(alice))), GroupChangeLines.describe(change, id(me)))
+        assertEquals(
+            listOf(Ended(id(alice), deleted = true)),
+            GroupChangeLines.describe(change.newBuilder().terminateGroupDeleteData(true).build(), id(me))
+        )
+    }
+
+    @Test
+    fun `who is told that a removal deleted messages`() {
+        fun removed(who: ServiceId, by: ServiceId, selfAdmin: Boolean) = GroupChangeLines.describe(
+            DecryptedGroupChange(
+                editorServiceIdBytes = by.bytes(),
+                deleteMembers = listOf(who.bytes()), deleteMembersDeleteData = listOf(who.bytes())
+            ), id(me), selfAdmin
+        )
+        // The one removed, the one who did it, and the other administrators; nobody else.
+        assertEquals(listOf(Removed(id(alice), id(me), deleted = true)), removed(me, alice, false))
+        assertEquals(listOf(Removed(id(me), id(bob), deleted = true)), removed(bob, me, true))
+        assertEquals(listOf(Removed(id(alice), id(bob), deleted = true)), removed(bob, alice, true))
+        assertEquals(listOf(Removed(id(alice), id(bob), deleted = false)), removed(bob, alice, false))
     }
 
     @Test

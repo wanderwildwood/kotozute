@@ -364,6 +364,13 @@ interface SignalEvents {
     fun groupChanged(masterKey: ByteArray, revision: Int) {}
 
     /**
+     * An administrator asked for the group's messages to be deleted here; see
+     * [GroupChangeDeleteData]. All of them but [keep], the line that says so. Done before this
+     * returns, and throws when it could not be, so the request is kept and tried again.
+     */
+    fun deleteGroupMessages(masterKey: ByteArray, keep: String?) {}
+
+    /**
      * A conversation's disappearing-messages timer has been set.
      *
      * The timer belongs to the conversation, not to any one message. It was being detected and

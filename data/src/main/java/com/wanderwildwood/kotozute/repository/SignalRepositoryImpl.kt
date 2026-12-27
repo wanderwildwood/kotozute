@@ -3897,6 +3897,9 @@ class SignalRepositoryImpl @Inject constructor(
         override fun groupChanged(masterKey: ByteArray, revision: Int) =
             noteGroupRevision(masterKey, revision)
 
+        override fun deleteGroupMessages(masterKey: ByteArray, keep: String?) =
+            deleteMessagesOfGroup(masterKey, keep)
+
         override fun timerChanged(threadKey: String, seconds: Long, version: Int, setBy: String?, sentAt: Long) =
             applyTimerChange(threadKey, seconds, version, setBy, sentAt)
 
@@ -4169,8 +4172,8 @@ class SignalRepositoryImpl @Inject constructor(
         contactsChanged()
     }
 
-    /** One row in a conversation saying what changed. Read: it is history, not news. */
-    private fun noteUpdateLine(threadKey: String, author: String, sentAt: Long, body: String, masterKey: ByteArray?) {
+    /** One row in a conversation saying what changed. Read: it is history, not news. Returns its id. */
+    private fun noteUpdateLine(threadKey: String, author: String, sentAt: Long, body: String, masterKey: ByteArray?): String {
         val self = signalStore.selfAciOrNull().orEmpty()
         val at = sentAt.takeIf { it > 0 } ?: System.currentTimeMillis()
         ingest(
@@ -4193,6 +4196,48 @@ class SignalRepositoryImpl @Inject constructor(
                 )
             )
         )
+        return "$author:$at"
+    }
+
+    /**
+     * Deletes a group's messages from this phone, as an administrator asked, all but [keep]: the
+     * line saying who ended the group, or who removed us. Upstream's `GroupDataDeletion`.
+     *
+     * The conversation itself stays, with its name. Our other devices are not told: each was
+     * asked by the same change. Not off the thread, and not swallowed: see
+     * [com.wanderwildwood.kotozute.signalstore.SignalEvents.deleteGroupMessages].
+     */
+    private fun deleteMessagesOfGroup(masterKey: ByteArray, keep: String?) {
+        val key = "group:" + com.wanderwildwood.kotozute.signalstore.ContentNormalizer.groupIdForCheck(masterKey)
+        val files = mutableListOf<String>()
+        // See [forgetFromResendLog]: what is deleted must stop being resendable too.
+        val sentAt = mutableListOf<Long>()
+        var count = 0
+        Realm.getDefaultInstance().use { realm ->
+            realm.executeTransaction { r ->
+                val thread = r.where(SignalThread::class.java).equalTo("threadKey", key).findFirst()
+                // Once every message is gone, only the conversation still says which group it is.
+                if (thread != null && thread.groupMasterKey == null) thread.groupMasterKey = masterKey
+                r.where(SignalMessage::class.java).equalTo("threadKey", key)
+                    .findAll().createSnapshot()
+                    .filter { it.id != keep }
+                    .forEach { row ->
+                        files += attachmentIdsOf(row.attachments).orEmpty()
+                        if (row.outgoing) sentAt += row.date
+                        row.deleteFromRealm()
+                        count++
+                    }
+                refreshThreadPreview(r, key)
+            }
+        }
+        forgetFromResendLog(sentAt)
+        if (files.isNotEmpty()) {
+            runCatching { signalStore.forgetAttachments(files) }
+                .onFailure { Timber.w(it, "signal group: could not remove attachments; the sweep collects them") }
+        }
+        Timber.i("signal group: an administrator had the group's messages deleted; removed %d", count)
+        removed.onNext(key)
+        contactsChanged()
     }
 
     /** Who somebody is, in a line: "You" for this account, as upstream writes it. */
@@ -4250,7 +4295,9 @@ class SignalRepositoryImpl @Inject constructor(
                     com.wanderwildwood.kotozute.data.R.plurals.signal_update_invited, line.count, whoIs(line.editor, self), line.count)
             }
             is com.wanderwildwood.kotozute.signalstore.GroupChangeLines.Removed -> when {
+                line.member == self && line.deleted -> str(UpdateStrings.signal_update_removed_you_deleted, whoIs(line.editor, self))
                 line.member == self -> str(UpdateStrings.signal_update_removed_you, whoIs(line.editor, self))
+                line.deleted -> by(line.editor, UpdateStrings.signal_update_you_removed_deleted, UpdateStrings.signal_update_removed_deleted, whoIs(line.member, self))
                 else -> by(line.editor, UpdateStrings.signal_update_you_removed, UpdateStrings.signal_update_removed, whoIs(line.member, self))
             }
             is com.wanderwildwood.kotozute.signalstore.GroupChangeLines.Left ->
@@ -4281,7 +4328,8 @@ class SignalRepositoryImpl @Inject constructor(
             is com.wanderwildwood.kotozute.signalstore.GroupChangeLines.Approved ->
                 by(line.editor, UpdateStrings.signal_update_you_approved, UpdateStrings.signal_update_approved, whoIs(line.member, self))
             is com.wanderwildwood.kotozute.signalstore.GroupChangeLines.Ended ->
-                by(line.editor, UpdateStrings.signal_update_you_ended, UpdateStrings.signal_update_ended)
+                if (line.deleted) by(line.editor, UpdateStrings.signal_update_you_ended_deleted, UpdateStrings.signal_update_ended_deleted)
+                else by(line.editor, UpdateStrings.signal_update_you_ended, UpdateStrings.signal_update_ended)
             com.wanderwildwood.kotozute.signalstore.GroupChangeLines.Updated -> str(UpdateStrings.signal_update_group_updated)
         }
     }
@@ -4316,6 +4364,8 @@ class SignalRepositoryImpl @Inject constructor(
                     SignalRepository.TimerSet.NOT_ALLOWED
                 com.wanderwildwood.kotozute.signalstore.SignalGroups.Changed.NotAMember ->
                     SignalRepository.TimerSet.NOT_A_MEMBER
+                com.wanderwildwood.kotozute.signalstore.SignalGroups.Changed.Ended ->
+                    SignalRepository.TimerSet.ENDED
                 is com.wanderwildwood.kotozute.signalstore.SignalGroups.Changed.Failed ->
                     SignalRepository.TimerSet.FAILED
             }
@@ -4565,7 +4615,9 @@ class SignalRepositoryImpl @Inject constructor(
 
     override fun groupInfo(threadKey: String): SignalRepository.GroupInfo? {
         val masterKey = Realm.getDefaultInstance().use { groupMasterKeyFor(it, threadKey) } ?: return null
-        val g = runCatching { signalStore.groupDetails(masterKey) }.getOrNull() ?: return null
+        val g = runCatching { signalStore.groupDetails(masterKey) }.getOrNull()
+            // An ended group has no members to read any more; its name is what this phone has.
+            ?: return if (signalStore.isGroupEnded(masterKey)) endedGroup(threadKey) else null
         val self = signalStore.selfAciOrNull().orEmpty()
         fun person(aci: String) = SignalRepository.GroupMember(
             aci, if (aci == self) context.getString(UpdateStrings.signal_update_you) else whoIs(aci, self),
@@ -4588,6 +4640,28 @@ class SignalRepositoryImpl @Inject constructor(
         )
     }
 
+    private fun endedGroup(threadKey: String) = SignalRepository.GroupInfo(
+        title = Realm.getDefaultInstance().use { r ->
+            r.where(SignalThread::class.java).equalTo("threadKey", threadKey).findFirst()?.title
+        }.orEmpty(),
+        description = "", members = emptyList(), pending = emptyList(), requesting = emptyList(),
+        selfAdmin = false, selfInvited = false, editInfoAdminsOnly = true, addMembersAdminsOnly = true,
+        sendAdminsOnly = false, link = com.wanderwildwood.kotozute.signalstore.SignalGroups.Group.Link.OFF.name,
+        linkUrl = null, ended = true
+    )
+
+    override fun isGroupEnded(threadKey: String): Boolean {
+        if (!threadKey.startsWith("group:")) return false
+        val masterKey = Realm.getDefaultInstance().use { groupMasterKeyFor(it, threadKey) } ?: return false
+        return signalStore.isGroupEnded(masterKey)
+    }
+
+    override fun whoCannotDeleteGroupMessages(acis: List<String>): List<String> {
+        val self = signalStore.selfAciOrNull()
+        return acis.filter { it != self }
+            .filterNot { runCatching { signalStore.deletesGroupMessages(it) }.getOrNull() == true }
+    }
+
     /**
      * One change to a group, made and told, and said in the conversation as any member's
      * change would be. See `SignalStore.editGroup`.
@@ -4603,15 +4677,24 @@ class SignalRepositoryImpl @Inject constructor(
         return when (outcome) {
             is com.wanderwildwood.kotozute.signalstore.SignalGroups.Changed.Done -> {
                 val self = signalStore.selfAciOrNull().orEmpty()
-                if (lines.isNotEmpty()) {
-                    noteUpdateLine(threadKey, self, 0L, lines.joinToString("\n") { groupLine(it, self) }, masterKey)
+                val ends = edit as? com.wanderwildwood.kotozute.signalstore.GroupEdit.End
+                // An ending always leaves its line, even if our own change could not be read back.
+                val said = lines.ifEmpty {
+                    listOfNotNull(ends?.let { com.wanderwildwood.kotozute.signalstore.GroupChangeLines.Ended(self, it.deleteMessages) })
                 }
-                noteGroupRevision(masterKey, outcome.revision)
+                val line = if (said.isEmpty()) null
+                else noteUpdateLine(threadKey, self, 0L, said.joinToString("\n") { groupLine(it, self) }, masterKey)
+                if (ends?.deleteMessages == true) {
+                    runCatching { deleteMessagesOfGroup(masterKey, line) }
+                        .onFailure { Timber.w(it, "signal groups: the group ended, but its messages here were not deleted") }
+                }
+                if (ends == null) noteGroupRevision(masterKey, outcome.revision)
                 SignalRepository.GroupEditResult.DONE
             }
             com.wanderwildwood.kotozute.signalstore.SignalGroups.Changed.Unneeded -> SignalRepository.GroupEditResult.UNNEEDED
             com.wanderwildwood.kotozute.signalstore.SignalGroups.Changed.NotAllowed -> SignalRepository.GroupEditResult.NOT_ALLOWED
             com.wanderwildwood.kotozute.signalstore.SignalGroups.Changed.NotAMember -> SignalRepository.GroupEditResult.NOT_A_MEMBER
+            com.wanderwildwood.kotozute.signalstore.SignalGroups.Changed.Ended -> SignalRepository.GroupEditResult.ENDED
             is com.wanderwildwood.kotozute.signalstore.SignalGroups.Changed.Failed -> SignalRepository.GroupEditResult.FAILED
         }
     }
@@ -4619,7 +4702,10 @@ class SignalRepositoryImpl @Inject constructor(
     override fun renameGroup(threadKey: String, title: String) = editGroup(threadKey, com.wanderwildwood.kotozute.signalstore.GroupEdit.Rename(title))
     override fun describeGroup(threadKey: String, text: String) = editGroup(threadKey, com.wanderwildwood.kotozute.signalstore.GroupEdit.Describe(text))
     override fun addToGroup(threadKey: String, acis: List<String>) = editGroup(threadKey, com.wanderwildwood.kotozute.signalstore.GroupEdit.Add(acis))
-    override fun removeFromGroup(threadKey: String, aci: String) = editGroup(threadKey, com.wanderwildwood.kotozute.signalstore.GroupEdit.Remove(aci))
+    override fun removeFromGroup(threadKey: String, aci: String, deleteMessages: Boolean) =
+        editGroup(threadKey, com.wanderwildwood.kotozute.signalstore.GroupEdit.Remove(aci, deleteMessages))
+    override fun endGroup(threadKey: String, deleteMessages: Boolean) =
+        editGroup(threadKey, com.wanderwildwood.kotozute.signalstore.GroupEdit.End(deleteMessages))
     override fun setGroupAdmin(threadKey: String, aci: String, admin: Boolean) = editGroup(threadKey, com.wanderwildwood.kotozute.signalstore.GroupEdit.Admin(aci, admin))
     override fun setEditInfoAdminsOnly(threadKey: String, on: Boolean) = editGroup(threadKey, com.wanderwildwood.kotozute.signalstore.GroupEdit.EditInfoAdminsOnly(on))
     override fun setAddMembersAdminsOnly(threadKey: String, on: Boolean) = editGroup(threadKey, com.wanderwildwood.kotozute.signalstore.GroupEdit.AddMembersAdminsOnly(on))
@@ -4855,6 +4941,8 @@ class SignalRepositoryImpl @Inject constructor(
         runOffThread {
             try {
                 while (true) {
+                    // Over for good: nothing more will be read about it.
+                    if (signalStore.isGroupEnded(masterKey)) return@runOffThread
                     val wanted = groupWanted[id] ?: revision
                     val group = runCatching { signalStore.groupFor(masterKey) }.getOrNull()
                     if (group == null) {

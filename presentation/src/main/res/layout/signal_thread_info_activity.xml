@@ -264,6 +264,15 @@
                 xmlns:app5="http://schemas.android.com/apk/res-auto"
                 app5:title="@string/group_leave" />
 
+            <!-- Ending it for everybody; an administrator's only. -->
+            <com.wanderwildwood.kotozute.common.widget.PreferenceView
+                android:id="@+id/groupEnd"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone"
+                xmlns:app6="http://schemas.android.com/apk/res-auto"
+                app6:title="@string/group_end" />
+
             <!-- Reaches the Signal account, not just this phone, so it holds everywhere.
                  Arms and confirms: it is outward-facing and not obviously undone. -->
             <com.wanderwildwood.kotozute.common.widget.PreferenceView

@@ -975,7 +975,9 @@ internal class SignalSender(
          */
         signedChange: ByteArray? = null,
         /** As [sendToGroup]'s. */
-        sendState: GroupSendState.Stored? = null
+        sendState: GroupSendState.Stored? = null,
+        /** What the change asks to have deleted. See [GroupChangeDeleteData]. */
+        deleteData: org.whispersystems.signalservice.internal.push.GroupContextV2.DeleteData? = null
     ): Result {
         // A group of only ourselves still tells our other devices, as a message to it does.
         val timestamp = System.currentTimeMillis()
@@ -984,6 +986,7 @@ internal class SignalSender(
             .newBuilder(org.signal.libsignal.zkgroup.groups.GroupMasterKey(masterKey))
             .withRevision(revision)
             .apply { signedChange?.let { withSignedGroupChange(it) } }
+            .apply { deleteData?.let { withDeleteData(it) } }
             .build()
 
         val message = SignalServiceDataMessage.newBuilder()

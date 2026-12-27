@@ -228,6 +228,16 @@ class GroupSenderKeyTest {
     }
 
     @Test
+    fun `a group kept as ended is refused without asking anybody`() {
+        try {
+            GroupSendState.forSend(ByteArray(32), state().copy(ended = true), now, { fail("fetched"); error("") }, { null })
+            fail("not refused")
+        } catch (e: SendRefused) {
+            assertEquals(SendFailure.GroupEnded, e.failure)
+        }
+    }
+
+    @Test
     fun `removed, ended, or nothing kept and no answer, is refused as before`() {
         fun refusal(outcome: SignalGroups.Outcome, kept: GroupSendState.Stored?): SendFailure = try {
             GroupSendState.forSend(ByteArray(32), kept, now, { outcome }, { null })

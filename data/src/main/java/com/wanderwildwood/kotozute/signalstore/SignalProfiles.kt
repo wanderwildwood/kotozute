@@ -136,19 +136,27 @@ internal class SignalProfiles(
      *
      * @return null when it could not be found out: no connection, or no profile key for them.
      */
-    fun showsPrivateReplies(serviceId: String): Boolean? {
+    fun showsPrivateReplies(serviceId: String): Boolean? = asks(serviceId) { it.replyPrivately }
+
+    /**
+     * Whether their Signal deletes a group's messages when an administrator asks it to: the
+     * `adminRemoveAndDelete` capability, asked as [showsPrivateReplies] is and with the same null.
+     */
+    fun deletesGroupMessages(serviceId: String): Boolean? = asks(serviceId) { it.adminRemoveAndDelete }
+
+    private fun asks(serviceId: String, capability: (Profile) -> Boolean): Boolean? {
         if (System.currentTimeMillis() < rateLimitedUntil) return null
         val who = ServiceId.ACI.parseOrNull(serviceId) ?: return null
         val key = runCatching { contacts.profileKeyFor(serviceId) }.getOrNull() ?: return null
         return try {
-            fetch(who, ProfileKey(key), sealedSender.accessFor(serviceId))?.replyPrivately
+            fetch(who, ProfileKey(key), sealedSender.accessFor(serviceId))?.let(capability)
         } catch (e: NotFound) {
             false
         } catch (e: RateLimited) {
             rateLimitedUntil = System.currentTimeMillis() + e.waitMs
             null
         } catch (t: Throwable) {
-            Timber.w(t, "signal profile: could not ask whether they take private replies")
+            Timber.w(t, "signal profile: could not ask what their Signal can do")
             null
         }
     }
@@ -282,7 +290,9 @@ internal class SignalProfiles(
         /** They accept it from anybody, key or no key. */
         val unrestricted: Boolean,
         /** Their Signal shows a private reply to a group message; see [showsPrivateReplies]. */
-        val replyPrivately: Boolean = false
+        val replyPrivately: Boolean = false,
+        /** Their Signal deletes a group's messages when asked; see [deletesGroupMessages]. */
+        val adminRemoveAndDelete: Boolean = false
     )
 
     /**
@@ -492,7 +502,7 @@ internal class SignalProfiles(
         }
             // A profile with no readable name is still a profile, and what it says about
             // sealed sender is worth keeping. Returning null here threw that away.
-            ?: return Profile(null, aboutOf(cipher, profile), profile.unidentifiedAccess, profile.unrestrictedUnidentifiedAccess, profile.capabilities?.replyPrivately == true)
+            ?: return Profile(null, aboutOf(cipher, profile), profile.unidentifiedAccess, profile.unrestrictedUnidentifiedAccess, profile.capabilities?.replyPrivately == true, profile.capabilities?.adminRemoveAndDelete == true)
 
         // Given and family names are ONE field separated by a NUL byte, not by a space --
         // splitting on whitespace would break every name that contains one and would keep the
@@ -503,7 +513,7 @@ internal class SignalProfiles(
         // Not a plain given-then-family join: see [ProfileNames.joined], which puts a CJKV
         // name in the order its owner writes it.
         val name = ProfileNames.joined(given, family)
-        return Profile(name, aboutOf(cipher, profile), profile.unidentifiedAccess, profile.unrestrictedUnidentifiedAccess, profile.capabilities?.replyPrivately == true)
+        return Profile(name, aboutOf(cipher, profile), profile.unidentifiedAccess, profile.unrestrictedUnidentifiedAccess, profile.capabilities?.replyPrivately == true, profile.capabilities?.adminRemoveAndDelete == true)
     }
 
     companion object {

@@ -20,6 +20,7 @@ import com.wanderwildwood.kotozute.common.util.DateFormatter
 import com.wanderwildwood.kotozute.common.util.ArmedWatch
 import com.wanderwildwood.kotozute.common.util.DialogArmed
 import com.wanderwildwood.kotozute.common.util.einkDialog
+import com.wanderwildwood.kotozute.common.util.wholeTitle
 import com.wanderwildwood.kotozute.common.util.extensions.setVisible
 import com.wanderwildwood.kotozute.databinding.SignalMediaGridItemBinding
 import com.wanderwildwood.kotozute.databinding.SignalThreadInfoActivityBinding
@@ -533,6 +534,7 @@ class SignalThreadInfoActivity : QkThemedActivity() {
                     SignalRepository.TimerSet.SET -> null
                     SignalRepository.TimerSet.NOT_ALLOWED -> R.string.info_timer_not_allowed
                     SignalRepository.TimerSet.NOT_A_MEMBER -> R.string.info_timer_not_member
+                    SignalRepository.TimerSet.ENDED -> R.string.group_ended
                     SignalRepository.TimerSet.FAILED -> R.string.info_timer_failed
                 }
                 why?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
@@ -753,6 +755,14 @@ class SignalThreadInfoActivity : QkThemedActivity() {
         val box = binding.groupSection
         box.removeAllViews()
         box.setVisible(true)
+        if (g.ended) {
+            // Nothing in it can be changed again: upstream leaves only archiving and deleting.
+            box.addView(heading(getString(R.string.group_ended)))
+            binding.timer.setVisible(false)
+            binding.groupLeave.setVisible(false)
+            binding.groupEnd.setVisible(false)
+            return
+        }
         val canEditInfo = !g.editInfoAdminsOnly || g.selfAdmin
         val canAdd = !g.addMembersAdminsOnly || g.selfAdmin
 
@@ -773,7 +783,7 @@ class SignalThreadInfoActivity : QkThemedActivity() {
             val summary = listOfNotNull(
                 getString(R.string.group_admin).takeIf { m.admin }
             ).joinToString().ifBlank { null }
-            box.addView(row(m.name, summary, if (g.selfAdmin && !m.self) ({ memberActions(m) }) else null))
+            box.addView(row(m.name, summary, if (g.selfAdmin && !m.self) ({ memberActions(m, g) }) else null))
         }
         if (g.requesting.isNotEmpty() && g.selfAdmin) {
             box.addView(heading(getString(R.string.group_requests)))
@@ -801,6 +811,8 @@ class SignalThreadInfoActivity : QkThemedActivity() {
         // Down with Block and Delete: the rows that end something go last.
         binding.groupLeave.setVisible(true)
         binding.groupLeave.setOnClickListener { confirmLeave(g) }
+        binding.groupEnd.setVisible(g.selfAdmin)
+        binding.groupEnd.setOnClickListener { confirmEnd(g) }
     }
 
     private fun whoWords(adminsOnly: Boolean) = getString(if (adminsOnly) R.string.group_only_admins else R.string.group_all_members)
@@ -814,18 +826,24 @@ class SignalThreadInfoActivity : QkThemedActivity() {
     )
 
     /** A group change, off the main thread, then the section read again or the screen left. */
-    private fun groupEdit(close: Boolean = false, change: () -> SignalRepository.GroupEditResult) {
+    private fun groupEdit(
+        close: Boolean = false,
+        @androidx.annotation.StringRes failed: Int = R.string.group_failed,
+        change: () -> SignalRepository.GroupEditResult
+    ) {
         thread(isDaemon = true) {
             val result = runCatching(change).getOrDefault(SignalRepository.GroupEditResult.FAILED)
             runOnUiThread {
-                if (isFinishing) return@runOnUiThread
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 val words = when (result) {
                     SignalRepository.GroupEditResult.DONE, SignalRepository.GroupEditResult.UNNEEDED -> null
                     SignalRepository.GroupEditResult.NOT_ALLOWED -> R.string.group_not_allowed
                     SignalRepository.GroupEditResult.NOT_A_MEMBER -> R.string.info_timer_not_member
-                    SignalRepository.GroupEditResult.FAILED -> R.string.group_failed
+                    SignalRepository.GroupEditResult.ENDED -> R.string.group_ended
+                    SignalRepository.GroupEditResult.FAILED -> failed
                 }
-                words?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+                // Said until it is closed: a change to a group that did not happen must not be missed.
+                words?.let { einkDialog().setMessage(it).setPositiveButton(android.R.string.ok, null).show() }
                 if (close && words == null) finish() else thread(isDaemon = true) { loadGroup() }
             }
         }
@@ -873,23 +891,110 @@ class SignalThreadInfoActivity : QkThemedActivity() {
         }
     }
 
-    private fun memberActions(m: SignalRepository.GroupMember) {
+    private fun memberActions(m: SignalRepository.GroupMember, g: SignalRepository.GroupInfo) {
         val actions = listOf(
             getString(if (m.admin) R.string.group_remove_admin else R.string.group_make_admin) to {
                 groupEdit { signalRepo.setGroupAdmin(threadKey, m.aci, !m.admin) }
             },
-            getString(R.string.group_remove_member) to {
-                einkDialog()
-                    .setMessage(getString(R.string.group_remove_confirm, m.name))
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(R.string.group_remove_member) { _, _ -> groupEdit { signalRepo.removeFromGroup(threadKey, m.aci) } }
-                    .show()
-            }
+            getString(R.string.group_remove_member) to { confirmRemove(m, g) }
         )
         einkDialog()
             .setTitle(m.name)
             .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
             .show()
+    }
+
+    /** Upstream's `RemoveGroupMemberDialog`: removed, or removed and the group's messages deleted from their phone. */
+    private fun confirmRemove(m: SignalRepository.GroupMember, g: SignalRepository.GroupInfo) {
+        einkDialog()
+            .setTitle(getString(R.string.group_remove_confirm, m.name))
+            .setMessage(R.string.group_remove_message)
+            .setPositiveButton(R.string.group_remove) { _, _ -> groupEdit { signalRepo.removeFromGroup(threadKey, m.aci) } }
+            .setNeutralButton(R.string.group_remove_and_delete) { _, _ -> confirmRemoveAndDelete(m, g) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+            .wholeTitle()
+    }
+
+    private fun confirmRemoveAndDelete(m: SignalRepository.GroupMember, g: SignalRepository.GroupInfo) {
+        einkDialog()
+            .setTitle(getString(R.string.group_remove_delete_title, m.name))
+            .setMessage(getString(R.string.group_remove_delete_message, g.title))
+            .setPositiveButton(R.string.group_remove_and_delete) { _, _ ->
+                whoCannotDelete(listOf(m)) { cannot ->
+                    if (cannot.isEmpty()) groupEdit { signalRepo.removeFromGroup(threadKey, m.aci, deleteMessages = true) }
+                    else einkDialog()
+                        .setMessage(R.string.group_remove_delete_cannot)
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show()
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+            .wholeTitle()
+    }
+
+    /**
+     * Ending the group for everybody: upstream's `EndGroupDialog`, asked twice since it
+     * cannot be taken back.
+     */
+    private fun confirmEnd(g: SignalRepository.GroupInfo) {
+        einkDialog()
+            .setTitle(getString(R.string.group_end_title, g.title))
+            .setMessage(R.string.group_end_message)
+            .setPositiveButton(R.string.group_end) { _, _ ->
+                einkDialog()
+                    .setMessage(R.string.group_end_final)
+                    .setPositiveButton(R.string.group_end) { _, _ -> endGroup(deleteMessages = false) }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+            .setNeutralButton(R.string.group_end_and_delete) { _, _ -> confirmEndAndDelete(g) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+            .wholeTitle()
+    }
+
+    private fun confirmEndAndDelete(g: SignalRepository.GroupInfo) {
+        einkDialog()
+            .setTitle(getString(R.string.group_end_delete_title, g.title))
+            .setMessage(R.string.group_end_delete_message)
+            .setPositiveButton(R.string.group_end_and_delete) { _, _ ->
+                whoCannotDelete(g.members.filter { !it.self }) { cannot ->
+                    if (cannot.isEmpty()) endGroup(deleteMessages = true)
+                    else einkDialog()
+                        .setTitle(R.string.group_delete_some_cannot_title)
+                        .setMessage(getString(R.string.group_delete_some_cannot) + "\n\n" + cannot.joinToString("\n") { it.name })
+                        .setPositiveButton(R.string.group_delete_anyway) { _, _ -> endGroup(deleteMessages = true) }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+            .wholeTitle()
+    }
+
+    private fun endGroup(deleteMessages: Boolean) =
+        groupEdit(failed = R.string.group_end_failed) { signalRepo.endGroup(threadKey, deleteMessages) }
+
+    /** Which of [people] have a Signal that cannot delete a group's messages: it is asked now, so off the main thread. */
+    private fun whoCannotDelete(people: List<SignalRepository.GroupMember>, then: (List<SignalRepository.GroupMember>) -> Unit) {
+        var stopped = false
+        val checking = einkDialog()
+            .setMessage(R.string.group_delete_checking)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setOnDismissListener { stopped = true }
+            .show()
+        thread(isDaemon = true) {
+            val acis = people.map { it.aci }
+            val cannot = runCatching { signalRepo.whoCannotDeleteGroupMessages(acis) }.getOrDefault(acis).toSet()
+            runOnUiThread {
+                if (isFinishing || isDestroyed || stopped) return@runOnUiThread
+                checking.dismiss()
+                then(people.filter { it.aci in cannot })
+            }
+        }
     }
 
     private fun answerRequest(m: SignalRepository.GroupMember) {

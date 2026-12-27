@@ -1555,6 +1555,16 @@ internal class SignalReceiver(
                     }
                 }
 
+                // Nothing in a group that has been ended: upstream's `handleGv2PreProcessing`
+                // drops whatever a member still sends there, a deletion or typing as much as a
+                // message. The one thing let through is the ending itself, so a copy of it kept
+                // to be processed again still says who ended the group and still deletes.
+                if (isToAnEndedGroup(result.content)) {
+                    Timber.i("signal receive: dropped a message to a group that has ended")
+                    sentCopyEnded(SentCopyLedger.Outcome.REFUSED, "ended group")
+                    return@let null
+                }
+
                 // A Signal call. It goes to the call machinery, which rings and answers; what
                 // is recorded here as well is how a call settled when this phone could not
                 // take part -- missed, or answered or declined on another device. Signal
@@ -1977,6 +1987,8 @@ internal class SignalReceiver(
 
                 // What a group change said, in words, for the row the normalizer makes of it.
                 var groupChangeWords: String? = null
+                // And whose group to clear here, when an administrator asked for that.
+                var clearGroup: ByteArray? = null
 
                 // Every revision this envelope names, before anything else reads the group: the
                 // kept copy a send goes by is behind until a fetch reaches it. Upstream brings
@@ -1998,7 +2010,16 @@ internal class SignalReceiver(
                     ?.let { group ->
                         val master = group.masterKey?.toByteArray()
                         val revision = group.revision
-                        if (master != null && master.isNotEmpty() && revision != null) {
+                        val signed = group.groupChange?.takeIf { it.size > 0 }
+                        val change = if (master != null && master.isNotEmpty() && signed != null) {
+                            readGroupChange(master, signed.toByteArray())?.let {
+                                GroupChangeDeleteData.applyFromPeer(it, result.metadata.sourceServiceId, group.deleteData)
+                            }
+                        } else null
+                        // Ended: remembered, and nothing about it is read from the server again.
+                        if (master != null && change?.terminateGroup == true) {
+                            SignalGroups(connection, accounts, contacts).noteEnded(master, told = true)
+                        } else if (master != null && master.isNotEmpty() && revision != null) {
                             runCatching { events.groupChanged(master, revision) }
                                 .onFailure { Timber.w(it, "signal group: could not note a revision") }
                         }
@@ -2007,9 +2028,20 @@ internal class SignalReceiver(
                         // as upstream reads it (`GroupManagerV2.decryptChange`): the signature
                         // checked against the server and the group's id, since a member could
                         // otherwise put any words they liked in everybody's conversation.
-                        val signed = group.groupChange?.takeIf { it.size > 0 }
-                        if (master != null && master.isNotEmpty() && signed != null) {
-                            groupChangeWords = describeGroupChange(master, signed.toByteArray(), credentials.aci.orEmpty())
+                        if (master != null && change != null) {
+                            val self = credentials.aci.orEmpty()
+                            val kept = runCatching { GroupSendStateStore(contacts.protocolDb).load(master) }.getOrNull()
+                            groupChangeWords = runCatching {
+                                events.describeGroupChange(
+                                    GroupChangeLines.describe(change, self, selfAdmin = kept != null && self in kept.admins)
+                                )
+                            }.onFailure { Timber.w(it, "signal group: could not say what a group change was") }.getOrNull()
+                            val deletes = GroupChangeDeleteData.deletesOurs(change, ServiceId.parseOrNull(self)) {
+                                GroupChangeDeleteData.stillAMember(kept, change.revision) {
+                                    SignalGroups(connection, accounts, contacts).fetchOutcome(master)
+                                }
+                            }
+                            if (deletes) clearGroup = master
                         }
                     }
 
@@ -2130,6 +2162,8 @@ internal class SignalReceiver(
                         m.copy(body = groupChangeWords!!, read = true, expiresInSeconds = 0, expiresAt = 0)
                     } else m
                 }
+                // The administrator's request, carried out: everything but the line above.
+                clearGroup?.let { events.deleteGroupMessages(it, keep = described?.id) }
                 // Downloaded now, while the CDN still has them. See SignalAttachments: a
                 // pointer is only good for a window, so fetching lazily when a bubble is drawn
                 // fails for exactly the attachments worth keeping.
@@ -2192,18 +2226,43 @@ internal class SignalReceiver(
      * The same derivation the thread key uses -- the master key is not the id, and comparing
      * the wrong one would mean a blocked group that never matches.
      */
-    /** Decrypts a group change carried on a message, and says what it did. See [GroupChangeLines]. */
-    private fun describeGroupChange(masterKey: ByteArray, signedChange: ByteArray, self: String): String? =
+    /** Decrypts a group change carried on a message, its signature checked. See [GroupChangeLines]. */
+    private fun readGroupChange(
+        masterKey: ByteArray,
+        signedChange: ByteArray
+    ): org.signal.storageservice.storage.protos.groups.local.DecryptedGroupChange? =
         runCatching {
             val params = org.signal.libsignal.zkgroup.groups.GroupSecretParams
                 .deriveFromMasterKey(org.signal.libsignal.zkgroup.groups.GroupMasterKey(masterKey))
-            val change = connection.groupOperations.forGroup(params).decryptChange(
+            connection.groupOperations.forGroup(params).decryptChange(
                 org.signal.storageservice.storage.protos.groups.GroupChange.ADAPTER.decode(signedChange),
                 org.whispersystems.signalservice.api.groupsv2.DecryptChangeVerificationMode
                     .verify(params.publicParams.groupIdentifier)
-            ).orElse(null) ?: return@runCatching null
-            events.describeGroupChange(GroupChangeLines.describe(change, self))
+            ).orElse(null)
         }.onFailure { Timber.w(it, "signal group: could not read what a group change was") }.getOrNull()
+
+    /**
+     * Whether [content] is something a member sent to a group whose ending has been read here,
+     * other than the ending. Not our own devices' transcripts, which upstream does not hold to
+     * this. A group only the server has called ended is not one yet: what was written before the
+     * ending may still be waiting to arrive. See [GroupSendStateStore.ended].
+     */
+    private fun isToAnEndedGroup(content: org.whispersystems.signalservice.internal.push.Content): Boolean {
+        val store = GroupSendStateStore(contacts.protocolDb)
+        val group = content.dataMessage?.groupV2 ?: content.editMessage?.dataMessage?.groupV2
+        val master = group?.masterKey?.toByteArray()?.takeIf { it.isNotEmpty() }
+        val typing = content.typingMessage?.groupId?.toByteArray()?.takeIf { it.isNotEmpty() }
+        val ended = runCatching {
+            when {
+                master != null -> store.isOver(master)
+                typing != null -> store.isOverByIdentifier(typing)
+                else -> false
+            }
+        }.onFailure { Timber.w(it, "signal group: could not read whether a group has ended") }.getOrDefault(false)
+        if (!ended || master == null) return ended
+        val signed = content.dataMessage?.groupV2?.groupChange?.takeIf { it.size > 0 } ?: return true
+        return readGroupChange(master, signed.toByteArray())?.terminateGroup != true
+    }
 
     private fun groupIdFrom(masterKey: ByteArray): ByteArray? = runCatching {
         org.signal.libsignal.zkgroup.groups.GroupSecretParams

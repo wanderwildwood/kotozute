@@ -58,7 +58,9 @@ internal object GroupSendState {
          * from our own devices, a change made here. Ahead of [revision] means [members] are out
          * of date. See [ProtocolStoreSchema.GROUP_SEND_STATE].
          */
-        val seenRevision: Int = 0
+        val seenRevision: Int = 0,
+        /** An administrator has ended the group. For good: nothing is sent to it or taken from it. */
+        val ended: Boolean = false
     ) {
         /** Whether the kept members are known to be out of date. */
         val behind: Boolean get() = stale || seenRevision > revision
@@ -140,6 +142,11 @@ internal object GroupSendState {
         reload: () -> Stored?,
         legacyOnly: Boolean = false
     ): Stored {
+        if (stored?.ended == true) {
+            throw com.wanderwildwood.kotozute.repository.SendRefused(
+                com.wanderwildwood.kotozute.repository.SendFailure.GroupEnded
+            )
+        }
         val why = when {
             legacyOnly -> "group messages are set to go one by one"
             stored == null -> "not kept yet"
@@ -387,6 +394,12 @@ internal object GroupSendLocks {
  */
 internal class GroupSendStateStore(private val db: ProtocolDatabase) {
 
+    private companion object {
+        /** What the `ended` column holds: 0, or one of these. See [ended]. */
+        const val ENDED = 1
+        const val ENDED_AND_TOLD = 2
+    }
+
     fun load(masterKey: ByteArray): GroupSendState.Stored? = loadById(GroupSendState.groupIdOf(masterKey))
 
     /** By public identifier, for a retry receipt that knows only that. */
@@ -397,7 +410,7 @@ internal class GroupSendStateStore(private val db: ProtocolDatabase) {
         val row = db.readableDatabase.rawQuery(
             """
             SELECT master_key, distribution_id, revision, members, admins, announcement_only,
-                   is_member, stale, endorsements_expiration, seen_revision
+                   is_member, stale, endorsements_expiration, seen_revision, ended
             FROM group_send_state WHERE group_id = ?
             """.trimIndent(),
             arrayOf(groupId)
@@ -415,7 +428,8 @@ internal class GroupSendStateStore(private val db: ProtocolDatabase) {
                 stale = c.getInt(7) != 0,
                 endorsementsExpireAt = c.getLong(8),
                 endorsements = emptyMap(),
-                seenRevision = c.getInt(9)
+                seenRevision = c.getInt(9),
+                ended = c.getInt(10) != 0
             )
         }
         val endorsements = db.readableDatabase.rawQuery(
@@ -460,6 +474,10 @@ internal class GroupSendStateStore(private val db: ProtocolDatabase) {
     ) = GroupSendLocks.withGroup(GroupSendState.groupIdOf(masterKey)) { withStoreLock(db) {
         val groupId = GroupSendState.groupIdOf(masterKey)
         val before = loadById(groupId)
+        if (before?.ended == true) {
+            Timber.i("signal group send: a fetch answered for a group already ended; not written")
+            return@withStoreLock
+        }
         if (!GroupSendState.mayReplace(before, revision)) {
             Timber.i("signal group send: a fetch answered revision %d after %d was kept; not written", revision, before?.revision)
             return@withStoreLock
@@ -535,6 +553,48 @@ internal class GroupSendStateStore(private val db: ProtocolDatabase) {
         )
         if (selfAci != null) rotate(stored.distributionId, selfAci)
     } }
+
+    /**
+     * An administrator ended the group. As [left], and remembered: upstream's `isTerminated`.
+     * The members go with it, as upstream empties the list of a group that is over; a group with
+     * no row yet is given one.
+     *
+     * [told] is whether the ending itself has been read here, or was made here. Until then only
+     * the server has said so, and what was written before the ending may still be on its way:
+     * nothing can be sent, and what arrives is still taken. Afterwards nothing is; see [isOver].
+     */
+    fun ended(masterKey: ByteArray, selfAci: String?, told: Boolean) = GroupSendLocks.withGroup(GroupSendState.groupIdOf(masterKey)) { withStoreLock(db) {
+        left(masterKey, selfAci)
+        db.writableDatabase.execSQL(
+            """
+            INSERT INTO group_send_state (group_id, master_key, distribution_id, revision, members,
+              admins, is_member, fetched_at, ended)
+            VALUES (?, ?, ?, 0, '', '', 0, 0, ?)
+            ON CONFLICT(group_id) DO UPDATE SET ended = max(ended, excluded.ended), is_member = 0,
+              members = '', admins = ''
+            """.trimIndent(),
+            arrayOf<Any?>(
+                GroupSendState.groupIdOf(masterKey), masterKey, DistributionId.create().toString(),
+                if (told) ENDED_AND_TOLD else ENDED
+            )
+        )
+    } }
+
+    /** Whether the group has been ended. See [ended]. */
+    fun isEnded(masterKey: ByteArray): Boolean = endedById(GroupSendState.groupIdOf(masterKey)) >= ENDED
+
+    /** Whether the ending has been read, so that nothing more in the group is taken. See [ended]. */
+    fun isOver(masterKey: ByteArray): Boolean = endedById(GroupSendState.groupIdOf(masterKey)) >= ENDED_AND_TOLD
+
+    /** The same by public identifier, for a typing message, which knows only that. */
+    fun isOverByIdentifier(groupIdentifier: ByteArray): Boolean =
+        endedById(GroupSendState.hex(groupIdentifier)) >= ENDED_AND_TOLD
+
+    private fun endedById(groupId: String): Int = withStoreLock(db) {
+        db.readableDatabase.rawQuery(
+            "SELECT ended FROM group_send_state WHERE group_id = ?", arrayOf(groupId)
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+    }
 
     /** The group changed, here or elsewhere: read it again before the next send. */
     fun markStale(masterKey: ByteArray) = withStoreLock(db) {

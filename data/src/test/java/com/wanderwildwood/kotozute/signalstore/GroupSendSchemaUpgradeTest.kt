@@ -39,7 +39,6 @@ class GroupSendSchemaUpgradeTest {
 
     @Test
     fun `v47 adds the two group send tables and nothing else`() {
-        assertEquals(47, ProtocolStoreSchema.VERSION)
         assertEquals(
             listOf(ProtocolStoreSchema.GROUP_SEND_STATE, ProtocolStoreSchema.GROUP_SEND_ENDORSEMENT),
             ProtocolStoreSchema.MIGRATIONS[47]
@@ -54,6 +53,20 @@ class GroupSendSchemaUpgradeTest {
     }
 
     @Test
+    fun `v48 gives a v47 store the ended column, last, and off for every group it holds`() {
+        assertEquals(48, ProtocolStoreSchema.VERSION)
+        val steps = ProtocolStoreSchema.MIGRATIONS[48]!!
+        assertEquals(1, steps.size)
+        // Recognised as an added column, so a store that came through v47's step a moment ago,
+        // whose table was made with it, does not add it twice.
+        val added = ProtocolStoreSchema.ADD_COLUMN.find(steps[0])
+        assertNotNull(added)
+        assertEquals(listOf("group_send_state", "ended"), added!!.groupValues.drop(1).take(2))
+        assertTrue(steps[0].endsWith("INTEGER NOT NULL DEFAULT 0;"))
+        assertEquals("ended", columnsOf(ProtocolStoreSchema.GROUP_SEND_STATE).last())
+    }
+
+    @Test
     fun `a v46 store gets both tables in the shape a fresh store has`() {
         val after = tablesAfterUpgradeFrom(46)
         assertEquals(columnsOf(ProtocolStoreSchema.GROUP_SEND_STATE), after["group_send_state"])
@@ -63,6 +76,8 @@ class GroupSendSchemaUpgradeTest {
     @Test
     fun `so does a store from every older version, and none skips a step`() {
         (1 until ProtocolStoreSchema.VERSION).forEach { from ->
+            // A v47 store has both already, and only gains the column; see the v48 test.
+            if (from >= 47) return@forEach
             val after = tablesAfterUpgradeFrom(from)
             assertTrue("from v$from", "group_send_state" in after)
             assertTrue("from v$from", "group_send_endorsement" in after)

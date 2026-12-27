@@ -34,7 +34,8 @@ object GroupChangeLines {
     data class Joined(val member: String) : Line
     data class AcceptedInvite(val member: String) : Line
     data class Invited(val editor: String?, val member: String?, val count: Int) : Line
-    data class Removed(val editor: String?, val member: String) : Line
+    /** [deleted]: and asked that person's Signal to delete the group's messages. */
+    data class Removed(val editor: String?, val member: String, val deleted: Boolean = false) : Line
     data class Left(val member: String) : Line
     data class Admin(val editor: String?, val member: String, val granted: Boolean) : Line
     data class AdminsOnly(val editor: String?, val on: Boolean) : Line
@@ -43,10 +44,16 @@ object GroupChangeLines {
     data class Link(val editor: String?, val on: Boolean, val approval: Boolean) : Line
     data class AskedToJoin(val member: String) : Line
     data class Approved(val editor: String?, val member: String) : Line
-    data class Ended(val editor: String?) : Line
+    /** [deleted]: and asked everybody's Signal to delete the group's messages. */
+    data class Ended(val editor: String?, val deleted: Boolean = false) : Line
     object Updated : Line
 
-    fun describe(change: DecryptedGroupChange, self: String): List<Line> {
+    /**
+     * [selfAdmin] decides one thing, as upstream does: that a removal also deleted somebody
+     * else's copy is said to them, to whoever did it and to the other administrators, and the
+     * other members see a plain removal.
+     */
+    fun describe(change: DecryptedGroupChange, self: String, selfAdmin: Boolean = false): List<Line> {
         val editor = idOf(change.editorServiceIdBytes)
         val out = mutableListOf<Line>()
 
@@ -93,9 +100,10 @@ object GroupChangeLines {
         }
         change.deleteMembers.forEach { bytes ->
             val member = idOf(bytes) ?: return@forEach
-            out += if (member == editor) Left(member) else Removed(editor, member)
+            val deleted = bytes in change.deleteMembersDeleteData && (selfAdmin || self == member || self == editor)
+            out += if (member == editor) Left(member) else Removed(editor, member, deleted)
         }
-        if (change.terminateGroup) out += Ended(editor)
+        if (change.terminateGroup) out += Ended(editor, change.terminateGroupDeleteData)
         return out.ifEmpty { listOf(Updated) }
     }
 

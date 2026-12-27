@@ -57,6 +57,8 @@ internal class SignalGroups(
         /** Service ids of the members who are administrators. */
         val admins: Set<String> = emptySet(),
         val description: String = "",
+        /** An administrator has ended it. [fetchOutcome] never hands one of these out: it says [Outcome.Gone]. */
+        val ended: Boolean = false,
         /** Invited and not yet joined, by service id -- an account id or a phone-number identity. */
         val pending: List<String> = emptyList(),
         /** Asked to join by the group's link, waiting for an administrator. */
@@ -120,15 +122,26 @@ internal class SignalGroups(
      * and `GroupJoinRepository` both catch them by name.
      */
     fun fetchOutcome(masterKeyBytes: ByteArray): Outcome = try {
-        fetchOrThrow(masterKeyBytes)?.let { Outcome.Got(it) }
-            ?: Outcome.Unknown("no group credentials for today")
+        // Ended is for good, so once known there is nothing left to ask.
+        if (knownEnded(masterKeyBytes)) Outcome.Gone
+        else when (val group = fetchOrThrow(masterKeyBytes)) {
+            null -> Outcome.Unknown("no group credentials for today")
+            // The server says it in one of two ways: a group marked ended, or 423, below.
+            else -> if (group.ended) {
+                Timber.i("signal groups: that group has ended")
+                noteEnded(masterKeyBytes)
+                Outcome.Gone
+            } else {
+                Outcome.Got(group)
+            }
+        }
     } catch (t: org.whispersystems.signalservice.internal.push.exceptions.NotInGroupException) {
         Timber.i("signal groups: the server says this account is not in that group")
         noteLeft(masterKeyBytes)
         Outcome.NotAMember
     } catch (t: org.whispersystems.signalservice.internal.push.exceptions.GroupTerminatedException) {
         Timber.i("signal groups: that group has ended")
-        noteLeft(masterKeyBytes)
+        noteEnded(masterKeyBytes)
         Outcome.Gone
     } catch (t: Throwable) {
         Timber.w(t, "signal groups: could not fetch group details")
@@ -180,6 +193,7 @@ internal class SignalGroups(
                 ServiceId.parseOrNull(member.aciBytes?.toByteArray())?.toString()
             },
             description = group.description,
+            ended = group.terminated,
             pending = group.pendingMembers.mapNotNull { ServiceId.parseOrNull(it.serviceIdBytes.toByteArray())?.toString() },
             requesting = group.requestingMembers.mapNotNull { ServiceId.parseOrNull(it.aciBytes.toByteArray())?.toString() },
             editInfoAdminsOnly = group.accessControl?.attributes ==
@@ -197,7 +211,7 @@ internal class SignalGroups(
             }.toMap()
         ).also {
             harvest(group.members)
-            keepForSending(masterKeyBytes, secretParams, it, group, response.groupSendEndorsementsResponse)
+            if (!it.ended) keepForSending(masterKeyBytes, secretParams, it, group, response.groupSendEndorsementsResponse)
             Timber.i("signal groups: fetched a group with %d members", it.members.size)
         }
     }
@@ -250,6 +264,16 @@ internal class SignalGroups(
             .onFailure { Timber.w(it, "signal groups: could not note that this account left a group") }
     }
 
+    /** An administrator ended the group, and whether that was read or made here. See [GroupSendStateStore.ended]. */
+    internal fun noteEnded(masterKeyBytes: ByteArray, told: Boolean = false) {
+        val store = sendState ?: return
+        runCatching { store.ended(masterKeyBytes, runCatching { accounts.credentials().aci }.getOrNull(), told) }
+            .onFailure { Timber.w(it, "signal groups: could not note that a group has ended") }
+    }
+
+    private fun knownEnded(masterKeyBytes: ByteArray): Boolean =
+        runCatching { sendState?.isEnded(masterKeyBytes) }.getOrNull() == true
+
     /**
      * The group changed here, to [revision]; the next send reads it again first. Noted as a
      * revision seen rather than a flag, so a fetch already under way from before the change
@@ -275,6 +299,9 @@ internal class SignalGroups(
         /** This account is no longer in the group. */
         object NotAMember : Changed
 
+        /** The group has been ended, and nothing in it changes any more. */
+        object Ended : Changed
+
         /** Anything else. Worth trying again. */
         data class Failed(val why: String) : Changed
     }
@@ -296,7 +323,8 @@ internal class SignalGroups(
         repeat(CHANGE_ATTEMPTS) {
             val group = when (val got = fetchOutcome(masterKeyBytes)) {
                 is Outcome.Got -> got.group
-                Outcome.NotAMember, Outcome.Gone -> return Changed.NotAMember
+                Outcome.NotAMember -> return Changed.NotAMember
+                Outcome.Gone -> return Changed.Ended
                 is Outcome.Unknown -> return Changed.Failed(got.why)
             }
             val actions = build(group, connection.groupOperations.forGroup(secretParams))
@@ -317,6 +345,9 @@ internal class SignalGroups(
             } catch (e: org.whispersystems.signalservice.internal.push.exceptions.NotInGroupException) {
                 noteLeft(masterKeyBytes)
                 return Changed.NotAMember
+            } catch (e: org.whispersystems.signalservice.internal.push.exceptions.GroupTerminatedException) {
+                noteEnded(masterKeyBytes)
+                return Changed.Ended
             } catch (e: org.whispersystems.signalservice.api.push.exceptions.AuthorizationFailedException) {
                 Timber.i("signal groups: not allowed to make that change")
                 return Changed.NotAllowed
@@ -385,6 +416,8 @@ internal class SignalGroups(
                     ?.let { ops.createRemoveInvitationChange(setOf(org.signal.libsignal.zkgroup.groups.UuidCiphertext(it))) }
                 is GroupEdit.Leave -> if (self.toString() !in group.members) null
                     else ops.createLeaveAndPromoteMembersToAdmin(self, listOfNotNull(edit.newAdmin?.let(::aci)?.rawUuid))
+                // Asked of the server whoever we are: only an administrator may, and it says so.
+                is GroupEdit.End -> ops.createTerminateGroup(edit.deleteMessages)
             }
         }
     }

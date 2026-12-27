@@ -140,7 +140,10 @@
     </plurals>
     <string name="signal_update_you_removed">You removed %1$s.</string>
     <string name="signal_update_removed">%1$s removed %2$s.</string>
+    <string name="signal_update_you_removed_deleted">You removed %1$s and deleted the group messages on their device.</string>
+    <string name="signal_update_removed_deleted">%1$s removed %2$s and deleted the group messages on their device.</string>
     <string name="signal_update_removed_you">%1$s removed you from the group.</string>
+    <string name="signal_update_removed_you_deleted">%1$s removed you and deleted the group messages on your device.</string>
     <string name="signal_update_you_left">You left the group.</string>
     <string name="signal_update_left">%1$s left the group.</string>
     <string name="signal_update_you_made_admin">You made %1$s an admin.</string>
@@ -172,6 +175,8 @@
     <string name="signal_update_approved">%1$s approved a request to join the group from %2$s.</string>
     <string name="signal_update_you_ended">You ended the group.</string>
     <string name="signal_update_ended">%1$s ended the group.</string>
+    <string name="signal_update_you_ended_deleted">You ended the group and deleted the group messages.</string>
+    <string name="signal_update_ended_deleted">%1$s ended the group and deleted the group messages.</string>
     <plurals name="signal_timer_seconds">
         <item quantity="one">%d second</item>
         <item quantity="other">%d seconds</item>

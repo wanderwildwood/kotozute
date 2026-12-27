@@ -112,6 +112,9 @@ class SignalThreadActivity : QkThemedActivity() {
      */
     private var isRequestThread = false
 
+    /** A group an administrator has ended: it can be read, and nothing in it sent or changed. */
+    private var isEndedGroup = false
+
     /** Ask-mode link taps land here; the subscription in onCreate answers them. */
     private val messageLinkClicks: io.reactivex.subjects.Subject<android.net.Uri> =
         io.reactivex.subjects.PublishSubject.create()
@@ -435,6 +438,8 @@ class SignalThreadActivity : QkThemedActivity() {
             showPinned(data)
             refreshIdentityNotice()
             binding.empty.setVisible(data.isEmpty())
+            // A group's newest line may say it has just been ended.
+            if (isGroup && !isEndedGroup && data.lastOrNull()?.update == true) loadThreadState(needTitle = false)
             if (data.isNotEmpty()) binding.recyclerView.scrollToPosition(data.size - 1)
             // Opened from a private reply's quote: to the message it answers, once.
             SignalConversationsActivity.takeMessageAt(intent).takeIf { it != 0L }?.let(::jumpTo)
@@ -886,6 +891,7 @@ class SignalThreadActivity : QkThemedActivity() {
     }
 
     private fun votePoll(messageId: String, index: Int) {
+        if (isEndedGroup) return Toast.makeText(this, R.string.group_ended, Toast.LENGTH_SHORT).show()
         thread(isDaemon = true) {
             val result = runCatching { signalRepo.togglePollOption(messageId, index) }
             runOnUiThread {
@@ -975,7 +981,7 @@ class SignalThreadActivity : QkThemedActivity() {
             showPinned(data)
         }
         binding.pinnedBar.setOnLongClickListener {
-            changePin(id, pin = false, seconds = 0)
+            if (!isEndedGroup) changePin(id, pin = false, seconds = 0)
             true
         }
     }
@@ -2157,7 +2163,8 @@ class SignalThreadActivity : QkThemedActivity() {
         val pinned: Boolean,
         val muted: Boolean,
         val name: String,
-        val request: Boolean = false
+        val request: Boolean = false,
+        val ended: Boolean = false
     )
 
     private fun loadThreadState(needTitle: Boolean) {
@@ -2181,7 +2188,9 @@ class SignalThreadActivity : QkThemedActivity() {
                             )
                         }
                 }
-            }.getOrNull() ?: return@thread
+            }.getOrNull()?.let {
+                it.copy(ended = isGroup && runCatching { signalRepo.isGroupEnded(threadKey) }.getOrDefault(false))
+            } ?: return@thread
 
             runOnUiThread {
                 isArchived = state.archived
@@ -2193,7 +2202,10 @@ class SignalThreadActivity : QkThemedActivity() {
                     if (titleUnderSelection != null) titleUnderSelection = state.name
                     else binding.toolbarTitle.text = state.name
                 }
-                showRequest(state.request, state.name.ifBlank { threadTitle() })
+                isEndedGroup = state.ended
+                binding.endedText.setVisible(state.ended)
+                if (state.ended) clearReply()
+                showRequest(state.request && !state.ended, state.name.ifBlank { threadTitle() })
             }
         }
     }
@@ -2206,7 +2218,7 @@ class SignalThreadActivity : QkThemedActivity() {
     private fun showRequest(request: Boolean, name: String) {
         isRequestThread = request
         binding.requestBar.setVisible(request)
-        binding.composer.setVisible(!request)
+        binding.composer.setVisible(!request && !isEndedGroup)
         if (!request) return
         binding.requestText.text = getString(
             if (isGroup) R.string.signal_request_group else R.string.signal_request_direct, name
@@ -2515,16 +2527,19 @@ class SignalThreadActivity : QkThemedActivity() {
         privately: (() -> Unit)? = null
     ): List<Entry> {
         val actions = mutableListOf<Entry>()
-        if (!isRequestThread) actions += Entry(Act.REPLY, getString(R.string.signal_reply)) { startReply(sentAt) }
+        // An ended group takes nothing more: upstream's `MenuState` offers no reply, reaction,
+        // pin, edit or taking back in one. A private reply goes to the person, so it stays.
+        val open = !isEndedGroup
+        if (!isRequestThread && open) actions += Entry(Act.REPLY, getString(R.string.signal_reply)) { startReply(sentAt) }
         if (!isRequestThread) privately?.let { actions += Entry(Act.REPLY_PRIVATELY, getString(R.string.signal_reply_privately), it) }
         forward?.let { actions += Entry(Act.FORWARD, getString(R.string.signal_forward), it) }
-        endPoll?.let { actions += Entry(Act.END_POLL, getString(R.string.signal_poll_end), it) }
-        when (pinned) {
+        endPoll?.takeIf { open }?.let { actions += Entry(Act.END_POLL, getString(R.string.signal_poll_end), it) }
+        when (pinned.takeIf { open }) {
             true -> actions += Entry(Act.PIN, getString(R.string.signal_unpin)) { changePin(messageId, pin = false, seconds = 0) }
             false -> actions += Entry(Act.PIN, getString(R.string.signal_pin)) { askPinDuration(messageId) }
             null -> Unit
         }
-        actions += Entry(Act.REACT, getString(R.string.signal_react)) { askForReaction(messageId, mine) }
+        if (open) actions += Entry(Act.REACT, getString(R.string.signal_react)) { askForReaction(messageId, mine) }
         // Only where there is something to act on; see [downloadableAttachment].
         attachment?.let { saved ->
             actions += Entry(Act.OPEN, getString(R.string.signal_attachment_open)) { openAttachment(saved) }
@@ -2535,7 +2550,7 @@ class SignalThreadActivity : QkThemedActivity() {
                 actions += Entry(Act.COPY_PICTURE, getString(R.string.message_picture_copy)) { copyPicture(saved) }
             }
         }
-        if (mine.isNotEmpty()) {
+        if (mine.isNotEmpty() && open) {
             actions += Entry(Act.UNREACT, getString(R.string.signal_reaction_remove_mine, mine)) {
                 sendReaction(messageId, mine, remove = true)
             }
@@ -2549,7 +2564,7 @@ class SignalThreadActivity : QkThemedActivity() {
             }
         }
 
-        if (canEditHere) actions += Entry(Act.EDIT, getString(R.string.signal_edit)) { startEdit(messageId, body) }
+        if (canEditHere && open) actions += Entry(Act.EDIT, getString(R.string.signal_edit)) { startEdit(messageId, body) }
         if (history.isNotEmpty()) actions += Entry(Act.HISTORY, getString(R.string.signal_edit_history)) {
             einkDialog()
                 .setTitle(R.string.signal_edit_history)
@@ -2566,7 +2581,7 @@ class SignalThreadActivity : QkThemedActivity() {
         // only while Signal would still accept it -- offering it on somebody else's message,
         // or on one too old to withdraw, is offering something that can only end in an
         // apology. It arms rather than going at once; see [armWithdraw].
-        if (SignalRepository.canWithdraw(outgoing, sentAt)) {
+        if (open && SignalRepository.canWithdraw(outgoing, sentAt)) {
             actions += Entry(Act.WITHDRAW, getString(R.string.signal_withdraw)) { armWithdraw(messageId) }
         }
         return actions

@@ -81,9 +81,9 @@ here is presented as this project's own work.
 
 ## What was changed, and it is a short list
 
-**667 of the 685 copied files in the five modules are byte-identical to upstream at
+**649 of the 685 copied files in the five modules are byte-identical to upstream at
 `2dd5703875`** — measured 2026-12-27 by comparing git's own hash of every file with that
-commit's. The 18 that differ are the ones named here:
+commit's. The 36 that differ are the ones named here:
 
 1. **`network/src/main/java/org/signal/network/util/JsonUtil.java`** — `new KotlinModule()` is a
    constructor jackson removed after 2.12. Replaced with
@@ -129,10 +129,19 @@ commit's. The 18 that differ are the ones named here:
    `api/websocket/SignalWebSocket.kt`, with a test of our own beside upstream's
    (`SignalWebSocketAckTest.kt`).
 
-7. **A quote can name the group it is from** (2026-12-27): the one field `Quote.groupId = 9` in
-   `SignalService.proto` (libsignal-service's protowire folder), from upstream's `b139066a37`
-   ("reply privately"). The app reads it (`PrivateReply` in the data module) and does not send it
-   yet. Re-vendoring at a commit after `b139066a37` makes the file identical again.
+7. **A quote can name the group it is from** (2026-12-27): `Quote.groupId = 9` in
+   `SignalService.proto` (libsignal-service's protowire folder), and the same field carried by
+   `api/messages/SignalServiceDataMessage.kt` and `api/SignalServiceMessageSender.java` when a
+   message is sent, from upstream's `b139066a37` ("reply privately"). The app reads and sends it
+   (`PrivateReply` in the data module).
+
+8. **An administrator can have a group's messages deleted** (2026-12-27): upstream's `cffc73f353`,
+   the library's part of it, applied as-is: the `DeleteData` beside a group change, the
+   `adminRemoveAndDelete` capability, and what goes with them in the three proto files, the
+   `groupsv2` classes, `SignalServiceGroupV2.java`, `SignalServiceMessageSender.java`,
+   `AccountAttributes.kt`, `SignalServiceProfile.kt` and `lib-network/.../RegistrationApiV2.kt`,
+   with upstream's tests. The app's side is `GroupChangeDeleteData` in the data module.
+   Re-vendoring at a commit after both of these makes every file named in 7 and 8 identical again.
 
 One upstream file is **not copied**: `libsignal-service/src/test/resources/ias.jks`. It is a
 keystore, no source in these modules refers to it, and this repository's `.gitignore` refuses

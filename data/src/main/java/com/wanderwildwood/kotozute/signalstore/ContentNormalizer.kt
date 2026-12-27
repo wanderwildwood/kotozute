@@ -366,8 +366,13 @@ internal object ContentNormalizer {
         // Some of those are not messages at all but things that happened -- a call, a group
         // change, a poll closing -- and upstream draws those as update rows (`isCallLog`,
         // `isGroupAction`, `isPollTerminate` in `MessageRecord.isUpdate`).
+        //
+        // ⚠ Not a view-once message. The transcript of one sent from another device comes
+        // without its attachments (the sender strips them, as [OwedTranscripts] does), so it
+        // has nothing here but the flag -- and in a group, the group's context, which read it
+        // as "Updated the group." Upstream 9f48afc51d files it as a sent view-once message.
         var update = false
-        if (body.isEmpty() && dataMessage.attachments.isEmpty() && reaction == null) {
+        if (body.isEmpty() && dataMessage.attachments.isEmpty() && reaction == null && !viewOnce) {
             describe(dataMessage, words)?.let {
                 body = it
                 update = isEvent(dataMessage)

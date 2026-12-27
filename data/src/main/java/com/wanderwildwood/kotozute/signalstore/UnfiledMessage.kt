@@ -23,6 +23,7 @@ internal object UnfiledMessage {
         .put("body", m.body)
         .put("groupId", m.groupId)
         .put("quoteTs", m.quoteTs)
+        .put("quoteGroupId", m.quoteGroupId)
         .put("read", m.read)
         .put("source", m.source)
         .put("attachmentsJson", m.attachmentsJson)
@@ -51,6 +52,7 @@ internal object UnfiledMessage {
             body = o.getString("body"),
             groupId = o.getString("groupId"),
             quoteTs = o.getLong("quoteTs"),
+            quoteGroupId = o.optString("quoteGroupId"),
             read = o.getBoolean("read"),
             source = o.getString("source"),
             attachmentsJson = o.getString("attachmentsJson"),

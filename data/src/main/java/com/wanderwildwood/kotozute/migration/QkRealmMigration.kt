@@ -38,7 +38,7 @@ class QkRealmMigration @Inject constructor(
 ) : RealmMigration {
 
     companion object {
-        const val SCHEMA_VERSION: Long = 40
+        const val SCHEMA_VERSION: Long = 41
     }
 
     @SuppressLint("ApplySharedPref")
@@ -632,6 +632,15 @@ class QkRealmMigration @Inject constructor(
             realm.schema.get("SignalThread")
                 ?.takeIf { !it.hasField("deletedAt") }
                 ?.addField("deletedAt", Long::class.java, FieldAttribute.REQUIRED)
+
+            version++
+        }
+
+        if (version == 40L) {
+            // The group a private reply's quoted message is in. See quoteGroupId.
+            realm.schema.get("SignalMessage")
+                ?.takeIf { !it.hasField("quoteGroupId") }
+                ?.addField("quoteGroupId", String::class.java, FieldAttribute.REQUIRED)
 
             version++
         }

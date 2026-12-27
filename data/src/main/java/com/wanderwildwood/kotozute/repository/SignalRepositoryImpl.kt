@@ -3275,6 +3275,7 @@ class SignalRepositoryImpl @Inject constructor(
         row.body = m.body
         row.groupId = m.groupId
         row.quoteTs = m.quoteTs
+        row.quoteGroupId = m.quoteGroupId
         row.read = m.read || wasRead
         row.source = m.source
         // A view-once attachment is kept until it has been opened once, and never after: a
@@ -6893,8 +6894,18 @@ class SignalRepositoryImpl @Inject constructor(
             realm.where(SignalMessage::class.java)
                 .equalTo("threadKey", threadKey)
                 .equalTo("date", date)
+                .unexpired()
                 .findFirst()
                 ?.let(realm::copyFromRealm)
+        }
+
+    override fun getGroupTitle(groupId: String): String? =
+        Realm.getDefaultInstance().use { realm ->
+            realm.where(SignalThread::class.java)
+                .equalTo("threadKey", "group:$groupId")
+                .equalTo("deletedAt", 0L)
+                .findFirst()
+                ?.title
         }
 
     override fun countMessages(threadKey: String): Int =

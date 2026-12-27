@@ -421,10 +421,18 @@ class SignalConversationsActivity : QkThemedActivity() {
         private const val EXTRA_KEY = "threadKey"
         private const val EXTRA_TITLE = "threadTitle"
 
-        fun intentFor(context: Context, threadKey: String, title: String): Intent =
+        private const val EXTRA_MESSAGE_AT = "messageAt"
+
+        /** @param messageAt the sent time of a message to open the conversation at, or 0 for its end. */
+        fun intentFor(context: Context, threadKey: String, title: String, messageAt: Long = 0L): Intent =
             Intent(context, SignalThreadActivity::class.java)
                 .putExtra(EXTRA_KEY, threadKey)
                 .putExtra(EXTRA_TITLE, title)
+                .putExtra(EXTRA_MESSAGE_AT, messageAt)
+
+        /** The message to open at, and forgets it, so a new message does not pull the list back. */
+        fun takeMessageAt(intent: Intent): Long =
+            intent.getLongExtra(EXTRA_MESSAGE_AT, 0L).also { intent.removeExtra(EXTRA_MESSAGE_AT) }
 
         fun threadKeyOf(intent: Intent): String = intent.getStringExtra(EXTRA_KEY).orEmpty()
         fun titleOf(intent: Intent): String = intent.getStringExtra(EXTRA_TITLE).orEmpty()

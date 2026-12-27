@@ -26,6 +26,7 @@ class UnfiledMessageTest {
         body = "line one\nline two — \"quoted\" 言伝 🍄",
         groupId = "abc",
         quoteTs = 1_789_999_999_999L,
+        quoteGroupId = "def",
         read = true,
         source = "live",
         attachmentsJson = """[{"id":"x","contentType":"image/jpeg"}]""",

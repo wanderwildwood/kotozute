@@ -36,6 +36,13 @@ open class SignalMessage : RealmObject() {
     var body: String = ""
     var groupId: String = ""
     var quoteTs: Long = 0
+
+    /**
+     * The group the quoted message is in, when this answers a group message in private; empty
+     * when [quoteTs] is a message in this same conversation.
+     */
+    var quoteGroupId: String = ""
+
     var read: Boolean = false
 
     /** "live" from the connection's own stream, "import" from a restored Signal backup. */

@@ -436,6 +436,8 @@ class SignalThreadActivity : QkThemedActivity() {
             refreshIdentityNotice()
             binding.empty.setVisible(data.isEmpty())
             if (data.isNotEmpty()) binding.recyclerView.scrollToPosition(data.size - 1)
+            // Opened from a private reply's quote: to the message it answers, once.
+            SignalConversationsActivity.takeMessageAt(intent).takeIf { it != 0L }?.let(::jumpTo)
             markRead(data)
             val now = android.os.SystemClock.elapsedRealtime()
             if (openedAt != 0L) {
@@ -3410,6 +3412,10 @@ class SignalThreadActivity : QkThemedActivity() {
                 b.quote.setVisible(false)
                 return
             }
+            if (m.quoteGroupId.isNotEmpty()) {
+                bindPrivateQuote(m.quoteGroupId, m.quoteTs)
+                return
+            }
             val original = messageSentAt(m.quoteTs)
             b.quote.text = when {
                 original == null -> getString(R.string.signal_quote_missing)
@@ -3419,6 +3425,32 @@ class SignalThreadActivity : QkThemedActivity() {
             }
             // A tap goes to what it answers, as in Signal. Only when that is here to go to.
             b.quote.setOnClickListener(original?.let { o -> View.OnClickListener { jumpTo(o.date) } })
+            b.quote.setVisible(true)
+        }
+
+        /**
+         * The quote of a private reply: what it answers was said in a group, so it is looked up
+         * there and the group is named beside the person. A tap opens the group at it.
+         */
+        private fun bindPrivateQuote(groupId: String, sentAt: Long) {
+            val group = signalRepo.getGroupTitle(groupId)
+            val key = "group:$groupId"
+            val original = if (group == null) null else signalRepo.getMessageAt(key, sentAt)
+            val name = group?.ifBlank { getString(R.string.signal_quote_a_group) }
+            b.quote.text = when {
+                name == null -> getString(R.string.signal_quote_group_missing)
+                original == null -> getString(R.string.signal_quote_missing_in_group, name)
+                else -> quoteParts(original).let { (who, snippet) ->
+                    getString(R.string.signal_quote_in_group, who, name, snippet)
+                }
+            }
+            b.quote.setOnClickListener(original?.let {
+                View.OnClickListener {
+                    startActivity(SignalConversationsActivity.intentFor(
+                        this@SignalThreadActivity, key, group.orEmpty(), messageAt = sentAt
+                    ))
+                }
+            })
             b.quote.setVisible(true)
         }
 

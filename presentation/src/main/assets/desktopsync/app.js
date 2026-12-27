@@ -2518,8 +2518,10 @@ async function loadMessages() {
       const q = document.createElement('div');
       q.className = 'quote';
       q.textContent = m.quote.missing
-        ? '\u21b3 Replying to a message from before this thread synced'
-        : '\u21b3 ' + m.quote.from + ': ' + (m.quote.body || '(a picture)');
+        ? (m.quote.group
+          ? '\u21b3 Replying to a message in ' + m.quote.group + ' that is not on this phone'
+          : '\u21b3 Replying to a message from before this thread synced')
+        : '\u21b3 ' + m.quote.from + (m.quote.group ? ' \u00b7 ' + m.quote.group : '') + ': ' + (m.quote.body || '(a picture)');
       bubble.prepend(q);
     }
 

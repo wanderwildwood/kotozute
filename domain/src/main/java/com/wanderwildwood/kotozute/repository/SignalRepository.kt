@@ -1119,6 +1119,12 @@ interface SignalRepository {
     fun getMessageAt(threadKey: String, date: Long): SignalMessage?
 
     /**
+     * The name of a group this phone holds a conversation with, or null when it holds none
+     * (or has put it in Deleted). Blank for a group whose name is not known.
+     */
+    fun getGroupTitle(groupId: String): String?
+
+    /**
      * How many unexpired messages this thread holds, so a caller showing only the tail can
      * say whether there is older history behind it.
      */

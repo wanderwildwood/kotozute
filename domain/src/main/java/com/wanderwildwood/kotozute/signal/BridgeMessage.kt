@@ -26,6 +26,8 @@ data class BridgeMessage(
     val stylesJson: String = "",
     /** A poll this message asks, as the data layer's `Polls.encode` writes it; empty for none. */
     val pollJson: String = "",
+    /** The group [quoteTs] is a message in, on a private reply to one; empty for this thread. */
+    val quoteGroupId: String = "",
 
     /**
      * When this copy must be gone, in ms, or 0 for never. The bridge sends it; the phone

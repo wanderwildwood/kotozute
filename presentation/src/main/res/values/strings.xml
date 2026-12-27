@@ -1089,6 +1089,12 @@
     <string name="signal_quote">\u21b3 %1$s: %2$s</string>
     <string name="signal_quote_you">You</string>
     <string name="signal_quote_missing">\u21b3 Replying to a message from before this thread synced</string>
+    <!-- A private reply to something said in a group: who said it, the group's name, what was said. -->
+    <string name="signal_quote_in_group">\u21b3 %1$s \u00b7 %2$s: %3$s</string>
+    <string name="signal_quote_missing_in_group">\u21b3 Replying to a message in %1$s that is not on this phone</string>
+    <string name="signal_quote_group_missing">\u21b3 Replying to a message in a group that is not on this phone</string>
+    <!-- Stands where a group's name would, when the group has none. -->
+    <string name="signal_quote_a_group">a group</string>
     <string name="signal_quote_no_text">(a picture)</string>
     <string name="signal_reply">Reply</string>
     <!-- The whole text of a notification from somebody whose conversation is still a message request: Signal's wording. -->

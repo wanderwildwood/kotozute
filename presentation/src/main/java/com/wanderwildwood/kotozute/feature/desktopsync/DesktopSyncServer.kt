@@ -1258,10 +1258,16 @@ class DesktopSyncServer(
         // holds one screen of messages and the original is often older than that; the phone
         // has the whole thread and can answer in one lookup.
         if (m.quoteTs != 0L) {
-            val original = runCatching {
-                signalRepository.getMessageAt(m.threadKey, m.quoteTs)
+            // A private reply answers something said in a group: looked up there, and named.
+            val privately = m.quoteGroupId.isNotEmpty()
+            val group = if (!privately) null else runCatching {
+                signalRepository.getGroupTitle(m.quoteGroupId)
+            }.getOrNull()?.ifBlank { "a group" }
+            val original = if (privately && group == null) null else runCatching {
+                signalRepository.getMessageAt(if (privately) "group:${m.quoteGroupId}" else m.threadKey, m.quoteTs)
             }.getOrNull()
             put("quote", JSONObject().apply {
+                if (privately) put("group", group ?: "a group")
                 if (original == null) {
                     put("missing", true)
                 } else {
@@ -1269,7 +1275,7 @@ class DesktopSyncServer(
                     // the thread's own, not a slice of a uuid.
                     put("from", if (original.outgoing) "You" else {
                         senders[original.senderUuid]
-                            ?: signalThreadTitle(original.threadKey)
+                            ?: signalThreadTitle(m.threadKey)
                             ?: com.wanderwildwood.kotozute.signal.SignalName.of(
                                 name = "", number = original.senderNumber, serviceId = original.senderUuid
                             )

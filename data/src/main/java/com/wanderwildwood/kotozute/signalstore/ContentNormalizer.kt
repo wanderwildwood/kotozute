@@ -387,6 +387,14 @@ internal object ContentNormalizer {
             it.isNotBlank() && groupId.isNotBlank() && body == describe(dataMessage, words)
         }
 
+        val quoted = PrivateReply.read(
+            quote = dataMessage.quote,
+            inGroup = groupId.isNotBlank(),
+            outgoing = outgoing,
+            selfAci = selfAci,
+            counterpart = threadKey.removePrefix("direct:")
+        )
+
         return BridgeMessage(
             id = groupCallEra?.let { groupCallIdFor(groupId, it) } ?: messageIdFor(authorUuid, authorNumber, timestamp),
             update = update,
@@ -397,7 +405,8 @@ internal object ContentNormalizer {
             outgoing = outgoing,
             body = body,
             groupId = groupId,
-            quoteTs = dataMessage.quote?.id ?: 0L,
+            quoteTs = quoted.sentAt,
+            quoteGroupId = quoted.groupId,
             // Our own messages are not unread.
             read = outgoing || groupCallEra != null,
             source = "live",

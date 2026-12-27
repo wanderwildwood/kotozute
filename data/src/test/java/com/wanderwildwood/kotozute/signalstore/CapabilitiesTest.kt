@@ -42,7 +42,7 @@ class CapabilitiesTest {
     }
 
     @Test
-    fun `the four this build genuinely speaks stay true, in both declarations`() {
+    fun `the five this build genuinely speaks stay true, in both declarations`() {
         // The point of the shared constants: a capability gained in one place and not the
         // other is not a compile error and not a visible fault, just peers quietly not using a
         // message shape this device can read.
@@ -54,6 +54,9 @@ class CapabilitiesTest {
             assertTrue(c.second, linking.spqr)
             assertTrue(c.second, linking.usernameChangeSyncMessage)
         }
+        assertTrue(linking.replyPrivately)
+        assertTrue(SignalCapabilities.forRegistering().replyPrivately)
+        assertTrue(refresh.replyPrivately)
         assertTrue(refresh.versionedExpirationTimer)
         assertTrue(refresh.attachmentBackfill)
         assertTrue(refresh.spqr)

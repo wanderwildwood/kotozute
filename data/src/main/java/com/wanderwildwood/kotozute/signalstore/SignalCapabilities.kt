@@ -9,7 +9,7 @@ package com.wanderwildwood.kotozute.signalstore
  * one place and not the other is not a compile error and not a visible fault -- just peers
  * quietly not using a message shape this device can read.
  *
- * The two APIs want the same six booleans in different types, so this holds the booleans.
+ * The two APIs want the same seven booleans in different types, so this holds the booleans.
  *
  *   storage                   -- the encrypted storage service (contacts, groups)
  *   versionedExpirationTimer  -- versioned disappearing-message timers
@@ -17,15 +17,16 @@ package com.wanderwildwood.kotozute.signalstore
  *   spqr                      -- the sparse post-quantum ratchet
  *   usernameChangeSyncMessage -- username-change sync messages
  *   optionalPhoneNumber       -- working without a visible phone number
+ *   replyPrivately            -- showing a one-to-one reply to a group message
  *
- * ⚠ They were all six hardcoded true, on the stated grounds that the server refuses the link
+ * ⚠ The first six were all hardcoded true, on the stated grounds that the server refuses the link
  * with `MissingCapability` otherwise. That is not so, and upstream is the proof: its linked
  * registration passes `AppCapabilities.getCapabilities(false)` and its `optionalPhoneNumber`
  * is false at every ordinary call site. A capability is a promise about what this build can
  * be sent, and promising one it cannot keep does not close the gap -- it just moves the
  * failure to the peer who believed it.
  *
- * Four are genuinely true of this build and stay true. The other two do not:
+ * Five are genuinely true of this build and stay true. The other two do not:
  *
  * - **optionalPhoneNumber** is false, as it is everywhere in Signal except an account that is
  *   actually numberless. This build is not one: [DeviceLinker] stores the provisioning
@@ -45,6 +46,9 @@ internal object SignalCapabilities {
     private const val ATTACHMENT_BACKFILL = true
     private const val SPQR = true
     private const val USERNAME_CHANGE_SYNC_MESSAGE = true
+
+    /** True since 1.35.82, which shows the group and the message such a reply answers. */
+    private const val REPLY_PRIVATELY = true
 
     /**
      * Working without a visible phone number. **False**, and unconditionally so.
@@ -68,7 +72,8 @@ internal object SignalCapabilities {
             ATTACHMENT_BACKFILL,
             SPQR,
             USERNAME_CHANGE_SYNC_MESSAGE,
-            OPTIONAL_PHONE_NUMBER
+            OPTIONAL_PHONE_NUMBER,
+            REPLY_PRIVATELY
         )
 
     /**
@@ -92,7 +97,8 @@ internal object SignalCapabilities {
             ATTACHMENT_BACKFILL,
             SPQR,
             USERNAME_CHANGE_SYNC_MESSAGE,
-            OPTIONAL_PHONE_NUMBER
+            OPTIONAL_PHONE_NUMBER,
+            REPLY_PRIVATELY
         )
 
     /**
@@ -109,6 +115,7 @@ internal object SignalCapabilities {
             ATTACHMENT_BACKFILL,
             SPQR,
             USERNAME_CHANGE_SYNC_MESSAGE,
-            OPTIONAL_PHONE_NUMBER
+            OPTIONAL_PHONE_NUMBER,
+            REPLY_PRIVATELY
         )
 }

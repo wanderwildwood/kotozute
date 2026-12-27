@@ -17,7 +17,9 @@ data class SignalQuote(
     val author: String,
     val text: String,
     val attachmentType: String? = null,
-    val attachmentName: String? = null
+    val attachmentName: String? = null,
+    /** The group [sentAt] is a message in, when this answers it privately; blank otherwise. */
+    val groupId: String = ""
 ) {
     /**
      * Null when the author is not a service id -- upstream sends no quote at all then,
@@ -41,7 +43,8 @@ data class SignalQuote(
             } ?: emptyList(),
             mentions = null,
             type = SignalServiceDataMessage.Quote.Type.NORMAL,
-            bodyRanges = null
+            bodyRanges = null,
+            groupId = PrivateReply.groupIdBytes(groupId)
         )
     }
 }

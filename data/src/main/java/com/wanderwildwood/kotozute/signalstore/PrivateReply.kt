@@ -45,6 +45,26 @@ internal object PrivateReply {
         return Quoted(sentAt, java.util.Base64.getEncoder().encodeToString(group.toByteArray()).ifEmpty { NO_GROUP })
     }
 
+    /** A group's id as it goes on the wire, or null for none. The reverse of [read]'s. */
+    fun groupIdBytes(groupId: String): okio.ByteString? =
+        groupId.takeIf { it.isNotBlank() && it != NO_GROUP }
+            ?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { okio.ByteString.of(*it) }
+
+    /**
+     * The one-to-one conversation a private reply to this group message goes to, or null when
+     * it cannot be answered that way.
+     *
+     * Upstream's `MenuState.canReplyPrivately`: somebody else's message, in a group. A sender
+     * known only by a phone-number identity is left out, since the reply has to name an account.
+     */
+    fun conversationFor(threadKey: String, outgoing: Boolean, senderUuid: String, selfAci: String?): String? {
+        if (!threadKey.startsWith("group:") || outgoing) return null
+        val author = ServiceId.ACI.parseOrNull(senderUuid)?.toString() ?: return null
+        return if (author == selfAci) null else "direct:$author"
+    }
+
     /** Stands for an id that arrived empty; no thread key can equal it. */
     private const val NO_GROUP = "?"
 }

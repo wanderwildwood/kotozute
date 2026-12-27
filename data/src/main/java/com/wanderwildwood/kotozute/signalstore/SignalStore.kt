@@ -882,21 +882,21 @@ class SignalStore(private val context: Context) {
     }
 
     /** Sends an edit of one of this account's messages to one person. See [SignalSender.sendEdit]. */
-    fun sendEdit(recipient: String, targetSentAt: Long, body: String, expiresInSeconds: Int, timerVersion: Int, timestamp: Long): Long {
+    fun sendEdit(recipient: String, targetSentAt: Long, body: String, expiresInSeconds: Int, timerVersion: Int, timestamp: Long, quote: SignalQuote? = null): Long {
         val serviceId = org.signal.core.models.ServiceId.parseOrNull(recipient)
             ?: throw IllegalStateException("not a service id: $recipient")
         connection.connect()
         return when (val r = SignalSender(
             SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT, account, database,
             SignalDataStore(database, account), connection, contacts
-        ).sendEdit(serviceId, targetSentAt, body, expiresInSeconds, timerVersion, timestamp)) {
+        ).sendEdit(serviceId, targetSentAt, body, expiresInSeconds, timerVersion, timestamp, quote)) {
             is SignalSender.Result.Sent -> r.timestamp
             is SignalSender.Result.Failed -> throw SendRefused(r.failure)
         }
     }
 
     /** The same, to a group, refused where the group itself refuses a message. */
-    fun sendEditToGroup(masterKey: ByteArray, targetSentAt: Long, body: String, expiresInSeconds: Int, timerVersion: Int, timestamp: Long): Long {
+    fun sendEditToGroup(masterKey: ByteArray, targetSentAt: Long, body: String, expiresInSeconds: Int, timerVersion: Int, timestamp: Long, quote: SignalQuote? = null): Long {
         connection.connect()
         val group = groupForSend(masterKey)
         if (group.announcementOnly && account.credentials().aci !in group.admins) {
@@ -908,7 +908,7 @@ class SignalStore(private val context: Context) {
         return when (val r = SignalSender(
             SignalNetworkConfig.configuration(), SignalNetworkConfig.USER_AGENT, account, database,
             SignalDataStore(database, account), connection, contacts
-        ).sendEditToGroup(masterKey, members, group.revision, targetSentAt, body, expiresInSeconds, timerVersion, timestamp, group.route)) {
+        ).sendEditToGroup(masterKey, members, group.revision, targetSentAt, body, expiresInSeconds, timerVersion, timestamp, group.route, quote)) {
             is SignalSender.Result.Sent -> r.timestamp
             is SignalSender.Result.Failed -> throw SendRefused(r.failure)
         }
@@ -2657,6 +2657,12 @@ class SignalStore(private val context: Context) {
      *
      * @return how many names were learned. Blocking; throws offline.
      */
+    /** Whether this person's Signal shows a private reply; see [SignalProfiles.showsPrivateReplies]. */
+    fun showsPrivateReplies(serviceId: String): Boolean? {
+        connection.connect()
+        return SignalProfiles(connection, contacts, account).showsPrivateReplies(serviceId)
+    }
+
     fun refreshNamesFor(serviceIds: Collection<String>, events: SignalEvents): Int {
         if (serviceIds.isEmpty()) return 0
         connection.connect()

@@ -1833,6 +1833,7 @@ class SignalRepositoryImpl @Inject constructor(
                 body = shownBody(body, attachments),
                 groupId = "",
                 quoteTs = quote?.sentAt ?: 0L,
+                quoteGroupId = quote?.groupId.orEmpty(),
                 read = true,
                 source = "live",
                 // What we sent, kept under an id so the row can draw it -- see
@@ -2064,14 +2065,16 @@ class SignalRepositoryImpl @Inject constructor(
         val target = if (m.revisionTs > 0) m.revisionTs else m.date
         val (expiresIn, timerVersion) = timerFor(m.threadKey)
         val now = System.currentTimeMillis()
+        // Signal keeps a reply's quote through an edit only when the edit carries one too.
+        val quote = quoteFor(m.threadKey, m.quoteTs, m.quoteGroupId)
         val sentAt = if (m.threadKey.startsWith("group:")) {
             val masterKey = Realm.getDefaultInstance().use { realm -> groupMasterKeyFor(realm, m.threadKey) }
                 ?: throw com.wanderwildwood.kotozute.repository.SendRefused(
                     com.wanderwildwood.kotozute.repository.SendFailure.NoGroupKey
                 )
-            signalStore.sendEditToGroup(masterKey, target, body, expiresIn, timerVersion, now)
+            signalStore.sendEditToGroup(masterKey, target, body, expiresIn, timerVersion, now, quote)
         } else {
-            signalStore.sendEdit(m.threadKey.removePrefix("direct:"), target, body, expiresIn, timerVersion, now)
+            signalStore.sendEdit(m.threadKey.removePrefix("direct:"), target, body, expiresIn, timerVersion, now, quote)
         }
         // ⚠ Past this point it has gone, as with any send: failing to write it down here is not
         // a failed edit. See [SentButNotFiled].
@@ -2278,7 +2281,7 @@ class SignalRepositoryImpl @Inject constructor(
         // Our own copy of a card sent alone reads as the person; what went was no words.
         val body = if (m.body == shownBody("", attachments)) "" else m.body
         return sendCover.during {
-            sendDirect(m.threadKey, body, attachments, quoteFor(m.threadKey, m.quoteTs), resending = m.date, stylesJson = m.styles, viewOnce = m.viewOnce)
+            sendDirect(m.threadKey, body, attachments, quoteFor(m.threadKey, m.quoteTs, m.quoteGroupId), resending = m.date, stylesJson = m.styles, viewOnce = m.viewOnce)
         }
     }
 
@@ -3467,12 +3470,12 @@ class SignalRepositoryImpl @Inject constructor(
         }
     }
 
-    override fun send(threadKey: String, body: String, attachments: List<String>, quoteTs: Long, stylesJson: String, viewOnce: Boolean): Long {
+    override fun send(threadKey: String, body: String, attachments: List<String>, quoteTs: Long, stylesJson: String, viewOnce: Boolean, quoteGroupId: String): Long {
         // Measurement only: one line per send under the tag MsgSendTiming. See [SendTimings].
         val timing = SendTimings.begin()
         var outcome = SendTimings.Outcome.THREW
         try {
-            val quote = quoteFor(threadKey, quoteTs)
+            val quote = quoteFor(threadKey, quoteTs, quoteGroupId)
             timing.lap(SendTimings.Stage.QUOTE)
             return sendCover.during {
                 sendDirect(threadKey, body, attachments, quote, stylesJson = stylesJson, viewOnce = viewOnce)
@@ -3522,16 +3525,20 @@ class SignalRepositoryImpl @Inject constructor(
      * Null when there is nothing to quote, or when the message is not here or its author is
      * not known -- the reply then goes as an ordinary message, as upstream's `getQuoteFor`
      * does when it cannot name an author.
+     *
+     * @param groupId the group the message is in, when it is being answered privately. Then only
+     *   a message from the person being written to will do, which is all a receiver takes.
      */
-    private fun quoteFor(threadKey: String, quoteTs: Long): com.wanderwildwood.kotozute.signalstore.SignalQuote? {
+    private fun quoteFor(threadKey: String, quoteTs: Long, groupId: String = ""): com.wanderwildwood.kotozute.signalstore.SignalQuote? {
         if (quoteTs == 0L) return null
         val selfAci = signalStore.selfAciOrNull().orEmpty()
         return Realm.getDefaultInstance().use { realm ->
             val original = realm.where(SignalMessage::class.java)
-                .equalTo("threadKey", threadKey)
+                .equalTo("threadKey", if (groupId.isBlank()) threadKey else "group:$groupId")
                 .equalTo("date", quoteTs)
                 .findFirst()
                 ?: return@use null
+            if (groupId.isNotBlank() && privateReplyTo(original.threadKey, original.outgoing, original.senderUuid) != threadKey) return@use null
             val author = if (original.outgoing) selfAci else original.senderUuid
             if (author.isBlank()) return@use null
             // One attachment at most, as upstream quotes one.
@@ -3541,10 +3548,19 @@ class SignalRepositoryImpl @Inject constructor(
                 author = author,
                 text = original.body,
                 attachmentType = first?.optString("type"),
-                attachmentName = first?.optString("filename")
+                attachmentName = first?.optString("filename"),
+                groupId = groupId
             )
         }
     }
+
+    override fun privateReplyTo(threadKey: String, outgoing: Boolean, senderUuid: String): String? =
+        com.wanderwildwood.kotozute.signalstore.PrivateReply
+            .conversationFor(threadKey, outgoing, senderUuid, signalStore.selfAciOrNull())
+            ?.takeUnless(::isBlocked)
+
+    override fun showsPrivateReplies(threadKey: String): Boolean? =
+        signalStore.showsPrivateReplies(threadKey.removePrefix("direct:"))
 
     /**
      * Takes the account's own settings from its primary.

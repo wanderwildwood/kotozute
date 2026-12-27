@@ -422,6 +422,8 @@ class SignalConversationsActivity : QkThemedActivity() {
         private const val EXTRA_TITLE = "threadTitle"
 
         private const val EXTRA_MESSAGE_AT = "messageAt"
+        private const val EXTRA_REPLY_TO = "replyTo"
+        private const val EXTRA_REPLY_GROUP = "replyGroup"
 
         /** @param messageAt the sent time of a message to open the conversation at, or 0 for its end. */
         fun intentFor(context: Context, threadKey: String, title: String, messageAt: Long = 0L): Intent =
@@ -429,6 +431,19 @@ class SignalConversationsActivity : QkThemedActivity() {
                 .putExtra(EXTRA_KEY, threadKey)
                 .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_MESSAGE_AT, messageAt)
+
+        /** Opens a one-to-one conversation ready to answer a message sent in a group. */
+        fun privateReplyIntent(context: Context, threadKey: String, title: String, groupId: String, sentAt: Long): Intent =
+            intentFor(context, threadKey, title)
+                .putExtra(EXTRA_REPLY_TO, sentAt)
+                .putExtra(EXTRA_REPLY_GROUP, groupId)
+
+        /** The group and sent time of the message to answer privately, or null for none. */
+        fun privateReplyOf(intent: Intent): Pair<String, Long>? {
+            val group = intent.getStringExtra(EXTRA_REPLY_GROUP).orEmpty()
+            val sentAt = intent.getLongExtra(EXTRA_REPLY_TO, 0L)
+            return if (group.isBlank() || sentAt == 0L) null else group to sentAt
+        }
 
         /** The message to open at, and forgets it, so a new message does not pull the list back. */
         fun takeMessageAt(intent: Intent): Long =

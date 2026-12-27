@@ -127,6 +127,32 @@ internal class SignalProfiles(
         return fetchNames(pending)
     }
 
+    /**
+     * Whether every device of this person's shows a private reply to a group message.
+     *
+     * Upstream keeps the answer from the last profile it fetched and refuses the reply when it
+     * is not yes (`ConversationFragment.handleReplyPrivately`). It is asked for as it is needed
+     * here, so somebody who has just updated is not told no until their profile comes round.
+     *
+     * @return null when it could not be found out: no connection, or no profile key for them.
+     */
+    fun showsPrivateReplies(serviceId: String): Boolean? {
+        if (System.currentTimeMillis() < rateLimitedUntil) return null
+        val who = ServiceId.ACI.parseOrNull(serviceId) ?: return null
+        val key = runCatching { contacts.profileKeyFor(serviceId) }.getOrNull() ?: return null
+        return try {
+            fetch(who, ProfileKey(key), sealedSender.accessFor(serviceId))?.replyPrivately
+        } catch (e: NotFound) {
+            false
+        } catch (e: RateLimited) {
+            rateLimitedUntil = System.currentTimeMillis() + e.waitMs
+            null
+        } catch (t: Throwable) {
+            Timber.w(t, "signal profile: could not ask whether they take private replies")
+            null
+        }
+    }
+
     /** One pass over [pending] (service id to profile key); see [refreshMissingNames]. */
     private fun fetchNames(pending: List<Pair<String, ByteArray>>): Int {
         val changed = mutableListOf<Triple<String, String, String>>()
@@ -254,7 +280,9 @@ internal class SignalProfiles(
         /** The proof that they accept sealed sender, or null when they do not offer one. */
         val unidentifiedAccessVerifier: String?,
         /** They accept it from anybody, key or no key. */
-        val unrestricted: Boolean
+        val unrestricted: Boolean,
+        /** Their Signal shows a private reply to a group message; see [showsPrivateReplies]. */
+        val replyPrivately: Boolean = false
     )
 
     /**
@@ -464,7 +492,7 @@ internal class SignalProfiles(
         }
             // A profile with no readable name is still a profile, and what it says about
             // sealed sender is worth keeping. Returning null here threw that away.
-            ?: return Profile(null, aboutOf(cipher, profile), profile.unidentifiedAccess, profile.unrestrictedUnidentifiedAccess)
+            ?: return Profile(null, aboutOf(cipher, profile), profile.unidentifiedAccess, profile.unrestrictedUnidentifiedAccess, profile.capabilities?.replyPrivately == true)
 
         // Given and family names are ONE field separated by a NUL byte, not by a space --
         // splitting on whitespace would break every name that contains one and would keep the
@@ -475,7 +503,7 @@ internal class SignalProfiles(
         // Not a plain given-then-family join: see [ProfileNames.joined], which puts a CJKV
         // name in the order its owner writes it.
         val name = ProfileNames.joined(given, family)
-        return Profile(name, aboutOf(cipher, profile), profile.unidentifiedAccess, profile.unrestrictedUnidentifiedAccess)
+        return Profile(name, aboutOf(cipher, profile), profile.unidentifiedAccess, profile.unrestrictedUnidentifiedAccess, profile.capabilities?.replyPrivately == true)
     }
 
     companion object {

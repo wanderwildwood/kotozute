@@ -2481,12 +2481,15 @@ internal class SignalSender(
         body: String,
         expiresInSeconds: Int,
         expireTimerVersion: Int,
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        /** What the edited message quotes. An edit without it takes the quote off for everybody. */
+        quote: SignalQuote? = null
     ): Result {
         refuseIfTooLong(body)?.let { return it }
-        if (isSelf(recipient)) return sendEditToSelf(recipient, targetSentAt, body, expiresInSeconds, expireTimerVersion, timestamp)
+        if (isSelf(recipient)) return sendEditToSelf(recipient, targetSentAt, body, expiresInSeconds, expireTimerVersion, timestamp, quote)
         val message = SignalServiceDataMessage.newBuilder()
             .withBody(body)
+            .withQuote(quote?.toQuote())
             .withTimestamp(timestamp)
             .withProfileKey(selfProfileKey?.takeIf { sharesProfileWith(recipient) })
             .withExpiration(expiresInSeconds)
@@ -2530,7 +2533,9 @@ internal class SignalSender(
         expireTimerVersion: Int,
         timestamp: Long = System.currentTimeMillis(),
         /** As [sendToGroup]'s. */
-        sendState: GroupSendState.Stored? = null
+        sendState: GroupSendState.Stored? = null,
+        /** As [sendEdit]'s. */
+        quote: SignalQuote? = null
     ): Result {
         if (members.isEmpty()) return Result.Failed(SendFailure.NoReachableMembers)
         refuseIfTooLong(body)?.let { return it }
@@ -2540,6 +2545,7 @@ internal class SignalSender(
             .build()
         val message = SignalServiceDataMessage.newBuilder()
             .withBody(body)
+            .withQuote(quote?.toQuote())
             .withTimestamp(timestamp)
             .withProfileKey(selfProfileKey)
             .asGroupMessage(group)
@@ -2573,10 +2579,16 @@ internal class SignalSender(
         body: String,
         expiresInSeconds: Int,
         expireTimerVersion: Int,
-        timestamp: Long
+        timestamp: Long,
+        quote: SignalQuote?
     ): Result {
         val data = org.whispersystems.signalservice.internal.push.DataMessage(
             body = body,
+            quote = quote?.toQuote()?.let {
+                org.whispersystems.signalservice.internal.push.DataMessage.Quote(
+                    id = it.id, authorAciBinary = it.author?.toByteString(), text = it.text, type = it.type.protoType
+                )
+            },
             timestamp = timestamp,
             expireTimer = expiresInSeconds.takeIf { it > 0 },
             expireTimerVersion = expireTimerVersion.takeIf { it > 0 }

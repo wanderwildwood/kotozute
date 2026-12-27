@@ -519,8 +519,22 @@ interface SignalRepository {
         /** Bold, italic, spoilers and the rest, as the data layer's `BodyStyles.encode` writes them. */
         stylesJson: String = "",
         /** The picture may be opened once by each person it reaches. */
-        viewOnce: Boolean = false
+        viewOnce: Boolean = false,
+        /** The group [quoteTs] is a message in, when this answers it privately; blank otherwise. */
+        quoteGroupId: String = ""
     ): Long
+
+    /**
+     * The one-to-one conversation a private reply to a message would go to, or null when it
+     * cannot be answered that way: our own, not in a group, or from somebody blocked.
+     */
+    fun privateReplyTo(threadKey: String, outgoing: Boolean, senderUuid: String): String?
+
+    /**
+     * Whether the person behind a one-to-one conversation can be shown a private reply. Blocking.
+     * Null when it could not be found out.
+     */
+    fun showsPrivateReplies(threadKey: String): Boolean?
 
     /**
      * Sends one of our own messages again that did not go -- left on its way by a process

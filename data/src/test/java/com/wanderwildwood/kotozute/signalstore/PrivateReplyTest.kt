@@ -104,4 +104,37 @@ class PrivateReplyTest {
         assertEquals(0L, incoming(null).quoteTs)
         assertEquals("", incoming(null).quoteGroupId)
     }
+
+    @Test
+    fun `a private reply goes to whoever wrote the group message`() {
+        assertEquals("direct:$ada", PrivateReply.conversationFor("group:abc", false, ada.toString(), self.toString()))
+    }
+
+    @Test
+    fun `our own message, a one-to-one one and a numbered sender have no private reply`() {
+        val me = self.toString()
+        assertEquals(null, PrivateReply.conversationFor("group:abc", true, me, me))
+        // Our own, synced from another device and not marked as sent from here.
+        assertEquals(null, PrivateReply.conversationFor("group:abc", false, me, me))
+        assertEquals(null, PrivateReply.conversationFor("direct:$ada", false, ada.toString(), me))
+        assertEquals(null, PrivateReply.conversationFor("group:abc", false, "PNI:${UUID.randomUUID()}", me))
+        assertEquals(null, PrivateReply.conversationFor("group:abc", false, "", me))
+    }
+
+    @Test
+    fun `what is sent reads back as the same group and message`() {
+        val group = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { it.toByte() })
+        val sent = SignalQuote(sentAt = 42L, author = ada.toString(), text = "Who has the key?", groupId = group).toQuote()!!
+        val wire = DataMessage.Quote(id = sent.id, authorAciBinary = sent.author!!.toByteString(), groupId = sent.groupId)
+        // Read by Ada's phone, whose own message it is.
+        val read = PrivateReply.read(wire, inGroup = false, outgoing = false, ada.toString(), self.toString())
+        assertEquals(PrivateReply.Quoted(42L, group), read)
+    }
+
+    @Test
+    fun `an ordinary reply sent names no group`() {
+        assertEquals(null, SignalQuote(sentAt = 42L, author = ada.toString(), text = "Hello").toQuote()!!.groupId)
+        assertEquals(null, PrivateReply.groupIdBytes("?"))
+        assertEquals(null, PrivateReply.groupIdBytes("not base64!"))
+    }
 }

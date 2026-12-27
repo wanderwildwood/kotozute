@@ -631,6 +631,10 @@ class SignalThreadActivity : QkThemedActivity() {
             showSendOrRecord()
         }
         binding.replying.setOnClickListener { clearReply() }
+        // Once: a rebuilt screen keeps the intent, and a reply already sent or put down is over.
+        if (savedInstanceState == null) {
+            SignalConversationsActivity.privateReplyOf(intent)?.let { (group, at) -> startPrivateReply(group, at) }
+        }
 
         // ⚠ The layout hides the cursor and nothing here ever showed it again, so on this
         // rail there was never a cursor at all.
@@ -1398,10 +1402,42 @@ class SignalThreadActivity : QkThemedActivity() {
      */
     private var replyingTo = 0L
 
+    /** The group [replyingTo] is a message in, when it is being answered privately; or blank. */
+    private var replyingGroup = ""
+
+    /** Asks first whether their Signal can show such a reply, as upstream's `handleReplyPrivately`. */
+    private fun replyPrivately(to: String, name: String, sentAt: Long) {
+        thread(isDaemon = true) {
+            val shows = runCatching { signalRepo.showsPrivateReplies(to) }.getOrNull()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                when (shows) {
+                    true -> startActivity(SignalConversationsActivity.privateReplyIntent(
+                        this, to, name, threadKey.removePrefix("group:"), sentAt
+                    ))
+                    false -> einkDialog().setMessage(R.string.signal_reply_privately_not_supported).setPositiveButton(android.R.string.ok, null).show()
+                    null -> einkDialog().setMessage(R.string.signal_reply_privately_unknown).setPositiveButton(android.R.string.ok, null).show()
+                }
+            }
+        }
+    }
+
+    private fun startPrivateReply(groupId: String, sentAt: Long) {
+        val original = signalRepo.getMessageAt("group:$groupId", sentAt) ?: return
+        val group = signalRepo.getGroupTitle(groupId).orEmpty().ifBlank { getString(R.string.signal_quote_a_group) }
+        val (who, snippet) = quoteParts(original)
+        replyingTo = sentAt
+        replyingGroup = groupId
+        binding.replying.text = getString(R.string.signal_replying_in_group, who, group, snippet)
+        binding.replying.setVisible(true)
+        binding.message.requestFocus()
+    }
+
     private fun startReply(sentAt: Long) {
         val original = messageSentAt(sentAt) ?: return
         val (who, snippet) = quoteParts(original)
         replyingTo = sentAt
+        replyingGroup = ""
         binding.replying.text = getString(R.string.signal_replying, who, snippet)
         binding.replying.setVisible(true)
         binding.message.requestFocus()
@@ -1409,6 +1445,7 @@ class SignalThreadActivity : QkThemedActivity() {
 
     private fun clearReply() {
         replyingTo = 0L
+        replyingGroup = ""
         binding.replying.setVisible(false)
         if (editing != null) {
             editing = null
@@ -1938,6 +1975,7 @@ class SignalThreadActivity : QkThemedActivity() {
         if (body.isEmpty() && attachment == null) return
         binding.send.isEnabled = false
         val quoteTs = replyingTo
+        val quoteGroup = replyingGroup
         // The message itself tells them the typing is over.
         signalRepo.stoppedComposing(threadKey, sent = true)
         // Measurement only: the send's timing line counts from this press. See SendTimings.
@@ -1951,11 +1989,11 @@ class SignalThreadActivity : QkThemedActivity() {
                     // A view-once picture has no caption -- upstream's media sender turns
                     // captions off with view-once on -- so words typed with it go first, as
                     // a message of their own.
-                    if (body.isNotEmpty()) signalRepo.send(threadKey, body, emptyList(), quoteTs, styles)
+                    if (body.isNotEmpty()) signalRepo.send(threadKey, body, emptyList(), quoteTs, styles, quoteGroupId = quoteGroup)
                     pictureTried = true
                     signalRepo.send(threadKey, "", listOfNotNull(attachment), 0L, "", viewOnce = true)
                 } else {
-                    signalRepo.send(threadKey, body, listOfNotNull(attachment) + album, quoteTs, styles)
+                    signalRepo.send(threadKey, body, listOfNotNull(attachment) + album, quoteTs, styles, quoteGroupId = quoteGroup)
                 }
             }
             runOnUiThread {
@@ -2441,7 +2479,7 @@ class SignalThreadActivity : QkThemedActivity() {
 
     /** What one entry of a message's actions is, so the selection bar can lift some onto it. */
     private enum class Act {
-        REPLY, FORWARD, END_POLL, PIN, REACT, OPEN, SAVE, COPY_PICTURE, UNREACT, COPY, SHARE, TRANSLATE,
+        REPLY, REPLY_PRIVATELY, FORWARD, END_POLL, PIN, REACT, OPEN, SAVE, COPY_PICTURE, UNREACT, COPY, SHARE, TRANSLATE,
         EDIT, HISTORY, INFO, DELETE, WITHDRAW, SEND_AGAIN
     }
 
@@ -2472,10 +2510,13 @@ class SignalThreadActivity : QkThemedActivity() {
         /** Whether it is pinned now, and so offers Unpin; null where it cannot be pinned. */
         pinned: Boolean? = null,
         /** Ends the poll this message asks; null where it is not ours, or has ended. */
-        endPoll: (() -> Unit)? = null
+        endPoll: (() -> Unit)? = null,
+        /** Answers it in private; null where it cannot be, see [SignalRepository.privateReplyTo]. */
+        privately: (() -> Unit)? = null
     ): List<Entry> {
         val actions = mutableListOf<Entry>()
         if (!isRequestThread) actions += Entry(Act.REPLY, getString(R.string.signal_reply)) { startReply(sentAt) }
+        if (!isRequestThread) privately?.let { actions += Entry(Act.REPLY_PRIVATELY, getString(R.string.signal_reply_privately), it) }
         forward?.let { actions += Entry(Act.FORWARD, getString(R.string.signal_forward), it) }
         endPoll?.let { actions += Entry(Act.END_POLL, getString(R.string.signal_poll_end), it) }
         when (pinned) {
@@ -3311,6 +3352,13 @@ class SignalThreadActivity : QkThemedActivity() {
                 ?.let { { confirmEndPoll(messageId) } }
             val forwardable = if (callLine || unsent) null else forwardableOf(m, saved)
             val forward = forwardable?.let { f -> { pickForwardTarget(listOf(f)) } }
+            val author = m.senderUuid
+            // Worked out when the menu opens, not for every row drawn: it asks who is blocked.
+            val privately: () -> (() -> Unit)? = {
+                signalRepo.privateReplyTo(threadKey, outgoing, author)?.let { to ->
+                    { replyPrivately(to, senderNames[author].orEmpty(), sentAt) }
+                }
+            }
             val entries: () -> List<Entry> = {
                 when {
                     // Nothing to react to, reply to or take back: nobody has it.
@@ -3320,7 +3368,7 @@ class SignalThreadActivity : QkThemedActivity() {
                     unsent -> unsentEntries(messageId, body)
                     else -> messageEntries(
                         body, messageId, mine, outgoing, sentAt, saved, canEditHere = editable, info = details,
-                        forward = forward, history = history, pinned = pinnedNow, endPoll = endPoll
+                        forward = forward, history = history, pinned = pinnedNow, endPoll = endPoll, privately = privately()
                     )
                 }
             }
@@ -3349,7 +3397,7 @@ class SignalThreadActivity : QkThemedActivity() {
                 else showEntries(
                     messageEntries(
                         body, messageId, mine, outgoing, sentAt, tile, canEditHere = editable, info = details,
-                        forward = forward, history = history, pinned = pinnedNow, endPoll = endPoll
+                        forward = forward, history = history, pinned = pinnedNow, endPoll = endPoll, privately = privately()
                     )
                 )
             }

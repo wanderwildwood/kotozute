@@ -1097,6 +1097,11 @@
     <string name="signal_quote_a_group">a group</string>
     <string name="signal_quote_no_text">(a picture)</string>
     <string name="signal_reply">Reply</string>
+    <string name="signal_reply_privately">Reply privately</string>
+    <string name="signal_reply_privately_not_supported">Their version of Signal does not show private replies yet</string>
+    <string name="signal_reply_privately_unknown">Could not check whether their Signal shows private replies. Try again when you are connected.</string>
+    <!-- Person, group, words. -->
+    <string name="signal_replying_in_group">Replying privately to %1$s \u00b7 %2$s: %3$s — tap to cancel</string>
     <!-- The whole text of a notification from somebody whose conversation is still a message request: Signal's wording. -->
     <string name="signal_notification_message_request">Message request</string>
     <string name="signal_notification_reply_failed">Your reply did not go. Open the conversation to send it again.</string>

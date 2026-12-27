@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import com.wanderwildwood.kotozute.extensions.getType
+import com.wanderwildwood.kotozute.picture.PictureLimit
 import java.io.ByteArrayOutputStream
 
 /**
@@ -67,8 +68,11 @@ object SignalAttachment {
      * `ThumbnailView.applySizing`, which puts Glide's `.override(width, height)` on the
      * request and lets `Downsampler` pick the sample size. This rail does not go through
      * Glide, so the same rule is applied by hand.
+     *
+     * Null too for a picture past [PictureLimit], which some formats cannot open small.
      */
     fun decodeBounded(bytes: ByteArray, maxEdge: Int = THUMBNAIL_EDGE): Bitmap? {
+        if (PictureLimit.tooLarge(bytes)) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val opts = BitmapFactory.Options().apply {

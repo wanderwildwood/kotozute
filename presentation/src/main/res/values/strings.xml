@@ -221,6 +221,7 @@
     <string name="info_delete_confirm">Delete conversation — tap again</string>
 
     <string name="gallery_error">Couldn\'t load media</string>
+    <string name="gallery_picture_too_large">This picture is too large to show here. You can still save it.</string>
     <string name="gallery_toast_saved">Saved to gallery</string>
 
     <string name="backup_title">Backup and restore</string>

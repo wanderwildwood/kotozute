@@ -22,6 +22,7 @@ import android.content.Context
 import android.net.Uri
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.request.RequestOptions
+import com.wanderwildwood.kotozute.picture.OversizedPictureDecoder
 import java.io.ByteArrayOutputStream
 
 object ImageUtils {
@@ -31,6 +32,7 @@ object ImageUtils {
                 .with(context)
                 .asGif()
                 .load(uri)
+                .set(OversizedPictureDecoder.OWN_PICTURE, true)
                 .centerInside()
                 .encodeQuality(quality)
                 .submit(maxWidth, maxHeight)
@@ -51,6 +53,7 @@ object ImageUtils {
                 .diskCacheStrategy(DiskCacheStrategy.NONE)
                 .skipMemoryCache(true)
             )
+            .set(OversizedPictureDecoder.OWN_PICTURE, true)
             .centerInside()
             .encodeQuality(quality)
             .submit(maxWidth, maxHeight)

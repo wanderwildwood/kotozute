@@ -29,6 +29,7 @@ import com.wanderwildwood.kotozute.extensions.isImage
 import com.wanderwildwood.kotozute.extensions.isVideo
 import com.wanderwildwood.kotozute.model.Message
 import com.wanderwildwood.kotozute.model.MmsPart
+import com.wanderwildwood.kotozute.picture.PictureLimit
 import com.wanderwildwood.kotozute.util.GlideApp
 import com.wanderwildwood.kotozute.util.tryOrNull
 import javax.inject.Inject
@@ -63,8 +64,10 @@ class ImageBinder @Inject constructor(colors: Colors, private val context: Conte
         tryOrNull(true) {
             GlideApp.with(context)
                 .load(part.getUri())
-                .fitCenter()
-                .override(com.bumptech.glide.request.target.Target.SIZE_ORIGINAL)
+                // Its own size, or this edge when it is larger. Never made bigger.
+                .centerInside()
+                .override(PictureLimit.BUBBLE_EDGE)
+                .error(R.drawable.ic_insert_photo_black_24dp)
                 .into(binding.thumbnail)
         }
     }

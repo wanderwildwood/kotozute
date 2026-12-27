@@ -1663,7 +1663,7 @@ class SignalThreadActivity : QkThemedActivity() {
     /** Decoded no larger than it is drawn, for the same reason as the thumbnails. */
     @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.P)
     private fun decodeAnimated(bytes: ByteArray): android.graphics.drawable.AnimatedImageDrawable? =
-        runCatching {
+        if (com.wanderwildwood.kotozute.picture.PictureLimit.tooLarge(bytes)) null else runCatching {
             android.graphics.ImageDecoder.decodeDrawable(
                 android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
             ) { decoder, info, _ ->

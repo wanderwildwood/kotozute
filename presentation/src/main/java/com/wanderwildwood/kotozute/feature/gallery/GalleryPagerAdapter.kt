@@ -38,7 +38,13 @@ import com.wanderwildwood.kotozute.common.base.QkViewHolder
 import com.wanderwildwood.kotozute.extensions.isImage
 import com.wanderwildwood.kotozute.extensions.isVideo
 import com.wanderwildwood.kotozute.model.MmsPart
+import com.bumptech.glide.load.DataSource
+import com.bumptech.glide.load.engine.GlideException
+import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.Target
+import com.wanderwildwood.kotozute.common.util.extensions.setVisible
+import com.wanderwildwood.kotozute.picture.PictureLimit
+import com.wanderwildwood.kotozute.picture.PictureTooLargeException
 import com.wanderwildwood.kotozute.util.GlideApp
 import io.reactivex.subjects.PublishSubject
 import io.reactivex.subjects.Subject
@@ -65,6 +71,8 @@ class GalleryPagerAdapter @Inject constructor(private val context: Context) : Qk
         return QkViewHolder(when (viewType) {
             VIEW_TYPE_IMAGE -> GalleryImagePageBinding.inflate(inflater, parent, false).let { page ->
                 DarkMode.keep(page.image)
+                // It takes its own touches, to zoom, so the page never hears them.
+                page.image.setOnClickListener(clicks::onNext)
                 page.root
             }
 
@@ -79,19 +87,25 @@ class GalleryPagerAdapter @Inject constructor(private val context: Context) : Qk
         val part = getItem(position) ?: return
         when (getItemViewType(position)) {
             VIEW_TYPE_IMAGE -> {
+                val page = GalleryImagePageBinding.bind(holder.itemView)
+                page.message.setVisible(false)
                 // We need to explicitly request a gif from glide for animations to work
                 when (part.getUri().let(contentResolver::getType)) {
                     ContentType.IMAGE_GIF -> GlideApp.with(context)
                             .asGif()
                             .load(part.getUri())
-                            .into(GalleryImagePageBinding.bind(holder.itemView).image)
+                            .listener(sayWhyNot(page))
+                            .into(page.image)
 
                     // Full size, not fitted to the page, or 100% would be a stretched thumbnail.
+                    // A very large one is scaled down to this edge; saving still keeps all of it.
                     else -> GlideApp.with(context)
                             .asBitmap()
-                            .override(Target.SIZE_ORIGINAL)
+                            .centerInside()
+                            .override(PictureLimit.VIEWER_EDGE)
                             .load(part.getUri())
-                            .into(GalleryImagePageBinding.bind(holder.itemView).image)
+                            .listener(sayWhyNot(page))
+                            .into(page.image)
                 }
             }
 
@@ -120,6 +134,18 @@ class GalleryPagerAdapter @Inject constructor(private val context: Context) : Qk
                 exoPlayer?.prepare(videoSource)
             }
         }
+    }
+
+    /** A picture that will not open says so on its page, which was black and empty. */
+    private fun <T : Any> sayWhyNot(page: GalleryImagePageBinding) = object : RequestListener<T> {
+        override fun onLoadFailed(e: GlideException?, model: Any?, target: Target<T>, isFirstResource: Boolean): Boolean {
+            val tooLarge = e?.rootCauses.orEmpty().any { it is PictureTooLargeException }
+            page.message.setText(if (tooLarge) R.string.gallery_picture_too_large else R.string.gallery_error)
+            page.message.setVisible(true)
+            return false
+        }
+
+        override fun onResourceReady(resource: T, model: Any, target: Target<T>?, dataSource: DataSource, isFirstResource: Boolean) = false
     }
 
     override fun getItemViewType(position: Int): Int {

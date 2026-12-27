@@ -17,8 +17,26 @@
   ~ You should have received a copy of the GNU General Public License
   ~ along with QKSMS.  If not, see <http://www.gnu.org/licenses/>.
   -->
-<com.wanderwildwood.kotozute.feature.gallery.ZoomPhotoView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/image"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/black" />
+    android:background="@color/black">
+
+    <com.wanderwildwood.kotozute.feature.gallery.ZoomPhotoView
+        android:id="@+id/image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <com.wanderwildwood.kotozute.common.widget.QkTextView
+        android:id="@+id/message"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center"
+        android:padding="24dp"
+        android:textColor="@color/white"
+        android:visibility="gone"
+        app:textSize="primary" />
+
+</FrameLayout>

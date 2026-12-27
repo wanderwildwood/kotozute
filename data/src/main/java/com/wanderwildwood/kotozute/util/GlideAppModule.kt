@@ -25,6 +25,7 @@ import com.bumptech.glide.GlideBuilder
 import com.bumptech.glide.Registry
 import com.bumptech.glide.annotation.GlideModule
 import com.bumptech.glide.module.AppGlideModule
+import com.wanderwildwood.kotozute.picture.OversizedPictureDecoder
 
 @GlideModule
 class GlideAppModule : AppGlideModule() {
@@ -34,6 +35,7 @@ class GlideAppModule : AppGlideModule() {
     }
 
     override fun registerComponents(context: Context, glide: Glide, registry: Registry) {
+        OversizedPictureDecoder.register(registry)
         // registry.prepend(GifDrawable::class.java, ReEncodingGifResourceEncoder(context, glide.bitmapPool))
     }
 

@@ -383,11 +383,11 @@ the details, and the details are where a hand-rolled version silently differs.
 - **Signal's service layer** — AGPL-3.0, **copied into this repository and compiled here**, under
   `signal-service/`. Five of Signal Android's own modules (`lib/libsignal-service`, `lib/network`,
   `core/network`, `core/util-jvm`, `core/serialization`) taken at commit `2dd5703875`,
-  2026-11-24, the commit of release tag `v8.37.3`. **684 of the 685 copied files are
-  byte-identical to upstream at that commit**, measured with `cmp`. The one that carries an edit
-  is `network/src/main/java/org/signal/network/util/JsonUtil.java` (a jackson constructor that
-  no longer exists), and one upstream test keystore is left out; both, and the reasons, are
-  recorded in `signal-service/README.md`. Every file keeps its upstream copyright header and
+  2026-11-24, the commit of release tag `v8.37.3`. **667 of the 685 copied files are
+  byte-identical to upstream at that commit** (measured 2026-12-27). The other 18 carry a fix the
+  build needs, the optional SOCKS proxy, or a later change of Signal's own taken early, and one
+  upstream test keystore is left out; each, and the reason, is recorded in
+  `signal-service/README.md`. Every file keeps its upstream copyright header and
   `SPDX-License-Identifier`.
 
   This replaced `com.github.turasa:signal-network`, a third-party fork resolved from JitPack,

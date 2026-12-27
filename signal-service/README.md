@@ -81,11 +81,9 @@ here is presented as this project's own work.
 
 ## What was changed, and it is a short list
 
-**679 of the 685 copied files in the five modules are byte-identical to upstream at
-`90a6ddce46`**, and so are both files of `wire-handler/` — measured with `cmp` against a
-`git archive` of that commit, every file, every time this changes (last measured 2026-11-16;
-the five SOCKS files below were changed on 2026-11-19, and nothing else with them).
-The six that differ:
+**667 of the 685 copied files in the five modules are byte-identical to upstream at
+`2dd5703875`** — measured 2026-12-27 by comparing git's own hash of every file with that
+commit's. The 18 that differ are the ones named here:
 
 1. **`network/src/main/java/org/signal/network/util/JsonUtil.java`** — `new KotlinModule()` is a
    constructor jackson removed after 2.12. Replaced with
@@ -125,6 +123,16 @@ The six that differ:
    (`GroupSendState.withoutExpiredEndorsements`, used by `SignalSender.sendToMembers`) follows
    the same commit's change to `GroupSendUtil.sendMessage`. Re-vendoring at a commit after
    `ed99ddf32a` makes these four identical again.
+
+6. **Acks go only to the connection that delivered the message** (2026-12-20): the part of
+   upstream's `27ee59c39d` that does it, in `api/messages/EnvelopeResponse.kt` and
+   `api/websocket/SignalWebSocket.kt`, with a test of our own beside upstream's
+   (`SignalWebSocketAckTest.kt`).
+
+7. **A quote can name the group it is from** (2026-12-27): the one field `Quote.groupId = 9` in
+   `SignalService.proto` (libsignal-service's protowire folder), from upstream's `b139066a37`
+   ("reply privately"). The app reads it (`PrivateReply` in the data module) and does not send it
+   yet. Re-vendoring at a commit after `b139066a37` makes the file identical again.
 
 One upstream file is **not copied**: `libsignal-service/src/test/resources/ias.jks`. It is a
 keystore, no source in these modules refers to it, and this repository's `.gitignore` refuses

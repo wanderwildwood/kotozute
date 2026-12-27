@@ -173,6 +173,9 @@ class SignalRepositoryImpl @Inject constructor(
     // Serialized: sends, receipts and resends each emit from their own thread.
     private val sendStates = io.reactivex.subjects.PublishSubject.create<String>().toSerialized()
 
+    /** Names may have been learned; see [namesChanged]. */
+    private val namesLearned = io.reactivex.subjects.PublishSubject.create<Unit>().toSerialized()
+
     /** Threads read on another of the account's devices; see [conversationsRead]. */
     private val readElsewhere = io.reactivex.subjects.PublishSubject.create<String>()
 
@@ -1554,6 +1557,8 @@ class SignalRepositoryImpl @Inject constructor(
                 }
             }
         }
+        // After the commit: a direct thread's title is one of the places a sender's name is read.
+        namesLearned.onNext(Unit)
     }
 
     // --- registering this phone as its own account ---------------------------------------
@@ -7053,6 +7058,8 @@ class SignalRepositoryImpl @Inject constructor(
     override fun messagesRemoved(): Observable<String> = removed
 
     override fun sendStatesChanged(): Observable<String> = sendStates
+
+    override fun namesChanged(): Observable<Unit> = namesLearned
 
     override fun conversationsRead(): Observable<String> = readElsewhere
 

@@ -1374,6 +1374,13 @@ interface SignalRepository {
     fun sendStatesChanged(): Observable<String>
 
     /**
+     * Emitted when names may have been learned: after a received batch, a profile fetch or a
+     * contacts sync has been written. An open group reads its senders' names again on this;
+     * nothing else says so, since those names are not in the database the screen watches.
+     */
+    fun namesChanged(): Observable<Unit>
+
+    /**
      * Thread keys the account has finished reading: somewhere else, or here by any route other
      * than opening the conversation (mark all read, a selection, Desktop Sync).
      *

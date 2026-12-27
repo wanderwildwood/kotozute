@@ -106,6 +106,12 @@ class SignalThreadActivity : QkThemedActivity() {
     /** Only groups need these; resolved once per load rather than per drawn row. */
     private var senderNames: Map<String, String> = emptyMap()
 
+    /** Counts the reads of [senderNames], so that only the newest one is shown. */
+    private var senderNamesRead = 0
+
+    /** Everybody who has written here as far as this screen knows; null until the messages have loaded. */
+    private var sendersSeen: MutableSet<String>? = null
+
     /**
      * Still a message request. Nothing is written into one, so no message offers Reply:
      * upstream's `MenuState.canReplyToMessage` (`!isDisplayingMessageRequest`).
@@ -436,6 +442,7 @@ class SignalThreadActivity : QkThemedActivity() {
             val passStart = android.os.SystemClock.elapsedRealtime()
             adapter.submit(data)
             showPinned(data)
+            if (isGroup) nameNewSenders()
             refreshIdentityNotice()
             binding.empty.setVisible(data.isEmpty())
             // A group's newest line may say it has just been ended.
@@ -511,14 +518,16 @@ class SignalThreadActivity : QkThemedActivity() {
         findSmsCounterpart()
 
         if (isGroup) {
-            thread(isDaemon = true) {
-                val names = runCatching { signalRepo.senderNamesFor(threadKey) }
-                    .getOrDefault(emptyMap())
-                if (names.isNotEmpty()) runOnUiThread {
-                    senderNames = names
-                    binding.recyclerView.adapter?.notifyDataSetChanged()
-                }
-            }
+            readSenderNames()
+            // A name that comes in while the group is open: only read when somebody here is
+            // still without one, as this is also emitted after every send.
+            disposables.add(
+                signalRepo.namesChanged()
+                    .observeOn(io.reactivex.android.schedulers.AndroidSchedulers.mainThread())
+                    .subscribe {
+                        if (SenderNames.unnamed(incomingSenders(), senderNames).isNotEmpty()) readSenderNames()
+                    }
+            )
         }
         // Ask for the name now, as Signal does on opening a conversation: somebody shown as
         // "Unknown" should not stay so for hours while their profile waits its turn. In a
@@ -526,17 +535,9 @@ class SignalThreadActivity : QkThemedActivity() {
         // renamed by the repository, and this screen reads its title and senders again.
         thread(isDaemon = true) {
             if (signalRepo.refreshNamesOnOpen(threadKey) <= 0) return@thread
-            val names = if (isGroup) {
-                runCatching { signalRepo.senderNamesFor(threadKey) }.getOrDefault(emptyMap())
-            } else {
-                emptyMap()
-            }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (isGroup && names.isNotEmpty()) {
-                    senderNames = names
-                    binding.recyclerView.adapter?.notifyDataSetChanged()
-                }
+                if (isGroup) readSenderNames()
                 loadThreadState(needTitle = true)
             }
         }
@@ -1356,6 +1357,45 @@ class SignalThreadActivity : QkThemedActivity() {
                     binding.pending.setVisible(false)
                     Toast.makeText(this, R.string.signal_record_failed, Toast.LENGTH_LONG).show()
                 }
+            }
+        }
+    }
+
+    /** Who has written in this group, by service id, with the number each is known by. */
+    private fun incomingSenders(): Map<String, String> =
+        loadedMessages()?.where()?.equalTo("outgoing", false)?.distinct("senderUuid")?.findAll().orEmpty()
+            .filter { it.senderUuid.isNotBlank() }
+            .associate { it.senderUuid to it.senderNumber }
+
+    /**
+     * Somebody who had not written here when the group was opened. Their name was not read
+     * then, so without this they stayed "Unknown" until the group was opened again. Asked for
+     * as on opening, once for each person; an answer comes back through namesChanged. Those
+     * there at the first load are asked for by onCreate.
+     */
+    private fun nameNewSenders() {
+        val here = incomingSenders().keys
+        val seen = sendersSeen
+        if (seen == null) {
+            sendersSeen = here.toMutableSet()
+            readSenderNames()
+            return
+        }
+        if (!seen.addAll(here)) return
+        readSenderNames()
+        thread(isDaemon = true) { signalRepo.refreshNamesOnOpen(threadKey) }
+    }
+
+    /** Reads the senders' names off the main thread and redraws when they differ. */
+    private fun readSenderNames() {
+        val read = ++senderNamesRead
+        thread(isDaemon = true) {
+            val names = runCatching { signalRepo.senderNamesFor(threadKey) }.getOrDefault(emptyMap())
+            if (names.isEmpty()) return@thread
+            runOnUiThread {
+                if (isFinishing || isDestroyed || read != senderNamesRead || names == senderNames) return@runOnUiThread
+                senderNames = names
+                binding.recyclerView.adapter?.notifyDataSetChanged()
             }
         }
     }

@@ -780,8 +780,6 @@
                 android:id="@+id/audioMsgPlayerPlayPause"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:background="@drawable/circle"
-                android:backgroundTint="@android:color/white"
                 android:padding="14dp"
                 android:contentDescription="@string/compose_record_audio_msg_play_pause_cd"
                 app:srcCompat="@drawable/exo_icon_play"

@@ -81,7 +81,7 @@
 
     <!-- The top bar as Mudita's TopAppBarMMD draws it in every other app here: 64dp, the title
          16dp in (or straight after a 56dp back arrow, at 56dp), the last action's icon 28dp
-         from the right edge, and a 1dp rule beneath (@layout/top_bar_rule, laid under each
+         from the right edge, and a 3dp rule beneath (@layout/top_bar_rule, laid under each
          bar by its screen). -->
     <style name="Toolbar">
         <item name="android:layout_width">match_parent</item>

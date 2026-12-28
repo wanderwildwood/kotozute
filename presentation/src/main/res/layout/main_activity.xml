@@ -257,10 +257,10 @@
         android:scrollbars="none" />
 
     <!-- A drawn line rather than the inherited 8dp gradient: a soft shadow is
-         dithered noise on e-ink. 1dp, Mudita's own rule under a top bar. -->
+         dithered noise on e-ink. 3dp, as under every top bar here. -->
     <View
         android:layout_width="0dp"
-        android:layout_height="1dp"
+        android:layout_height="3dp"
         android:background="#000000"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"

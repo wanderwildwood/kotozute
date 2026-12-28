@@ -145,10 +145,10 @@
 
     </androidx.appcompat.widget.Toolbar>
 
-    <!-- Mudita's 1dp rule under the top bar, in place of the inherited 8dp grey gradient. -->
+    <!-- A 3dp rule under the top bar, in place of the inherited 8dp grey gradient. -->
     <View
         android:layout_width="match_parent"
-        android:layout_height="1dp"
+        android:layout_height="3dp"
         android:background="#000000"
         app:layout_constraintTop_toBottomOf="@id/toolbar" />
 

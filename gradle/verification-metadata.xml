@@ -5929,37 +5929,37 @@
             <sha256 value="f7ae20ce655cefd1db052ad2597169a9442ad05939dce51ade3d419eed5d0f19" origin="Maven Central org/signal/argon2/13.1 (Signal's Argon2 for Android, as Molly uses); sha256 of the download, its sha1 matched the published .sha1, 2026-11-19"/>
          </artifact>
       </component>
-      <component group="org.signal" name="libsignal-android" version="0.108.8">
-         <artifact name="libsignal-android-0.108.8.aar">
-            <sha256 value="4d04e432bbb8543497aa8890980051e99d7da916ff51204bc5083bcea9338309" origin="Signal-Android gradle/verification-metadata.xml at e7d2ae2e67 (aar/jar/module); sha256 of the download from build-artifacts.signal.org, 2026-12-03"/>
+      <component group="org.signal" name="libsignal-android" version="0.109.2">
+         <artifact name="libsignal-android-0.109.2.aar">
+            <sha256 value="7530b95a46c3f47ecee1e5024fe08b235cd58759478b95ddd14a33dba3f1eb68" origin="Signal-Android gradle/verification-metadata.xml at e7d2ae2e67 (aar/jar/module); sha256 of the download from build-artifacts.signal.org, 2026-12-03"/>
          </artifact>
-         <artifact name="libsignal-android-0.108.8.module">
-            <sha256 value="6a4e806636a54b723ee6950bfb5b2752ce90de377f3aebca77ba393d3d438996" origin="Signal-Android gradle/verification-metadata.xml at e7d2ae2e67 (aar/jar/module); sha256 of the download from build-artifacts.signal.org, 2026-12-03"/>
+         <artifact name="libsignal-android-0.109.2.module">
+            <sha256 value="e8ea002ababfa1420cb278d3d357d1554855d88ef79a6578fb0483d9c0e7758e" origin="Signal-Android gradle/verification-metadata.xml at e7d2ae2e67 (aar/jar/module); sha256 of the download from build-artifacts.signal.org, 2026-12-03"/>
          </artifact>
-         <artifact name="libsignal-android-0.108.8.pom">
-            <sha256 value="5b2f56171fe363c290531c80f130d2e4a79d4a5d6d86c6fde0285e8fb92f578f" origin="Signal-Android gradle/verification-metadata.xml at e7d2ae2e67 (aar/jar/module); sha256 of the download from build-artifacts.signal.org, 2026-12-03"/>
-         </artifact>
-      </component>
-      <component group="org.signal" name="libsignal-client" version="0.108.8">
-         <artifact name="libsignal-client-0.108.8.jar">
-            <sha256 value="5c5a9f37c42ed05982c67e41f4e0db13655e1b3ebe5669ad2730abe4dde81488" origin="Signal-Android gradle/verification-metadata.xml at e7d2ae2e67 (aar/jar/module); sha256 of the download from build-artifacts.signal.org, 2026-12-03"/>
-         </artifact>
-         <artifact name="libsignal-client-0.108.8.module">
-            <sha256 value="547ff0ab4f4ec1caf9dbcf38cdb68ca94dc695fb760f5cf54b77578d3df4bdbe" origin="Signal-Android gradle/verification-metadata.xml at e7d2ae2e67 (aar/jar/module); sha256 of the download from build-artifacts.signal.org, 2026-12-03"/>
-         </artifact>
-         <artifact name="libsignal-client-0.108.8.pom">
-            <sha256 value="b3641dfa35e1a161951c56ab733c6e4bc77e6abb27b5d687e1378a8f8f3d15df" origin="Signal-Android gradle/verification-metadata.xml at e7d2ae2e67 (aar/jar/module); sha256 of the download from build-artifacts.signal.org, 2026-12-03"/>
+         <artifact name="libsignal-android-0.109.2.pom">
+            <sha256 value="4cc681bc015aa41435701541f0f2edd42978bb85614368367382f6368956f7bd" origin="Signal-Android gradle/verification-metadata.xml at e7d2ae2e67 (aar/jar/module); sha256 of the download from build-artifacts.signal.org, 2026-12-03"/>
          </artifact>
       </component>
-      <component group="org.signal" name="ringrtc-android" version="2.75.0">
-         <artifact name="ringrtc-android-2.75.0.aar">
-            <sha256 value="abe3ddcd66bc2277a2ad7e7604a5d20007e2c809f48423b359d4bf4047b40734" origin="Signal-Android gradle/verification-metadata.xml at b2859df63c (aar/module); sha256 of the download from build-artifacts.signal.org, 2026-11-21"/>
+      <component group="org.signal" name="libsignal-client" version="0.109.2">
+         <artifact name="libsignal-client-0.109.2.jar">
+            <sha256 value="504265e9b1254e4a6af3abc4d4a02a85c14ece5e72c7293ae94516e5fc93f17d" origin="Signal-Android gradle/verification-metadata.xml at e7d2ae2e67 (aar/jar/module); sha256 of the download from build-artifacts.signal.org, 2026-12-03"/>
          </artifact>
-         <artifact name="ringrtc-android-2.75.0.module">
-            <sha256 value="d747210da5a923996e5b4a4da52e6766fc4561a6958370ace1bce32ceb72fc0d" origin="Signal-Android gradle/verification-metadata.xml at b2859df63c (aar/module); sha256 of the download from build-artifacts.signal.org, 2026-11-21"/>
+         <artifact name="libsignal-client-0.109.2.module">
+            <sha256 value="11b85d1fd0854738026ce2f4c30ce13584726c169bc895958a818476ed022d3e" origin="Signal-Android gradle/verification-metadata.xml at e7d2ae2e67 (aar/jar/module); sha256 of the download from build-artifacts.signal.org, 2026-12-03"/>
          </artifact>
-         <artifact name="ringrtc-android-2.75.0.pom">
-            <sha256 value="52a64c80cc4e21289d731fca4eba6b491c1782a1ac664d7bf8ab36db168bcce9" origin="Signal-Android gradle/verification-metadata.xml at b2859df63c (aar/module); sha256 of the download from build-artifacts.signal.org, 2026-11-21"/>
+         <artifact name="libsignal-client-0.109.2.pom">
+            <sha256 value="6c13a906b3d5faeb950427bcfbbe2d4f3246536fc51c2d10ea8f6fddfd758b5f" origin="Signal-Android gradle/verification-metadata.xml at e7d2ae2e67 (aar/jar/module); sha256 of the download from build-artifacts.signal.org, 2026-12-03"/>
+         </artifact>
+      </component>
+      <component group="org.signal" name="ringrtc-android" version="2.78.2">
+         <artifact name="ringrtc-android-2.78.2.aar">
+            <sha256 value="aaa18f6aef89801eba6e59b6aa5bc4b0fcaaa36d9c4ab2c2cb7a4835e79fcdb2" origin="Signal-Android gradle/verification-metadata.xml at b2859df63c (aar/module); sha256 of the download from build-artifacts.signal.org, 2026-11-21"/>
+         </artifact>
+         <artifact name="ringrtc-android-2.78.2.module">
+            <sha256 value="20c0d851e75734a62e6d01fa61c486cdbe6417d9de83a506517c0e3cca10dc6c" origin="Signal-Android gradle/verification-metadata.xml at b2859df63c (aar/module); sha256 of the download from build-artifacts.signal.org, 2026-11-21"/>
+         </artifact>
+         <artifact name="ringrtc-android-2.78.2.pom">
+            <sha256 value="4d42fd288524a2899c956c54e7124f1797d22950ac103c301917d09d148500af" origin="Signal-Android gradle/verification-metadata.xml at b2859df63c (aar/module); sha256 of the download from build-artifacts.signal.org, 2026-11-21"/>
          </artifact>
       </component>
       <component group="org.slf4j" name="slf4j-api" version="1.7.30">

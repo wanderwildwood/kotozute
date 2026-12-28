@@ -68,7 +68,6 @@ internal class SignalCallEngine(
     private val states = BehaviorSubject.createDefault<SignalCallState>(SignalCallState.Idle)
 
     private var manager: CallManager? = null
-    private var eglBase: EglBase? = null
 
     /** The call in hand. One at a time. */
     private var active: Active? = null
@@ -113,7 +112,16 @@ internal class SignalCallEngine(
         manager?.let { return it }
         return try {
             CallManager.initialize(context.applicationContext, RingRtcLogger, emptyMap())
-            val m = CallManager.createCallManager(this) ?: return null
+            // Since RingRTC 2.77 the drawing context and the audio settings belong to the call
+            // manager, not to each call, so both live as long as it does. Like upstream, a phone
+            // that cannot make the context still gets its calls: there is no picture here.
+            val egl = try {
+                EglBase.create()
+            } catch (e: RuntimeException) {
+                Timber.w(e, "signal calls: no EGL context")
+                null
+            }
+            val m = CallManager.createCallManager(this, egl, audioConfig()) ?: return null
             store.selfAciOrNull()?.let { m.setSelfUuid(UUID.fromString(it)) }
             manager = m
             m
@@ -393,14 +401,9 @@ internal class SignalCallEngine(
                 return@execute
             }
             val ice = iceServersOf(servers)
-            val egl = eglBase ?: EglBase.create().also { eglBase = it }
             try {
                 manager?.proceed(
                     call.callId,
-                    context.applicationContext,
-                    egl,
-                    audioConfig(),
-                    VideoConfig(),
                     NoVideo,
                     NoVideo,
                     NoCamera,
@@ -411,7 +414,10 @@ internal class SignalCallEngine(
                     true,
                     CallManager.DataMode.NORMAL,
                     null,
+                    VideoConfig(),
                     null,
+                    // Upstream's `android.calling.audioAdaptation`, off unless Signal turns it on.
+                    false,
                     false,
                     null
                 )
@@ -507,8 +513,6 @@ internal class SignalCallEngine(
             if (remote !is Peer || !call.peer.recipientEquals(remote)) return@execute
             active = null
             audio.stop()
-            eglBase?.release()
-            eglBase = null
             publish(SignalCallState.Idle)
         }
     }

@@ -143,6 +143,10 @@ commit's. The 36 that differ are the ones named here:
    with upstream's tests. The app's side is `GroupChangeDeleteData` in the data module.
    Re-vendoring at a commit after both of these makes every file named in 7 and 8 identical again.
 
+9. **Backup credentials say which kind they are** (2026-12-28): upstream's `dbc5b53dc0` applied
+   as-is to `lib-network/.../api/ArchiveApiV2.kt`, because libsignal 0.109 asks for the kind when
+   a credential is received. Re-vendoring at a commit after it makes the file identical again.
+
 One upstream file is **not copied**: `libsignal-service/src/test/resources/ias.jks`. It is a
 keystore, no source in these modules refers to it, and this repository's `.gitignore` refuses
 `*.jks` outright. Upstream has 686 files under the five modules' `src/`; 685 are here.
@@ -160,10 +164,11 @@ One dependency version is **deliberately not** upstream's, and is commented in t
   and jackson-databind is what a Signal envelope's JSON goes through. Taking upstream's number
   would have been a downgrade of a deserialiser.
 
-**libsignal is upstream's pin**: 0.107.0, the `libsignal-client` version in Signal-Android's
-`gradle/libs.versions.toml` at `90a6ddce46`, for both `libsignal-client` here and
-`libsignal-android` in the app. The source and the pin are now from the same commit. So are
-RingRTC (2.74.0), OkHttp (5.3.2) and libphonenumber (9.0.41). Checksums in
+**libsignal is upstream's pin**: 0.109.2, the `libsignal-client` version in Signal-Android's
+`gradle/libs.versions.toml` at `a01a37d5ef` (2026-12-09), for both `libsignal-client` here and
+`libsignal-android` in the app. The pin is newer than the copied source, which stays at
+the commit named at the top; what the newer library asked of it is departure 9 above. RingRTC
+(2.78.2) is upstream's of the same time, and so are OkHttp (5.3.2) and libphonenumber (9.0.41). Checksums in
 `gradle/verification-metadata.xml` are the ones Signal-Android pins where it pins them.
 
 ## How it got here: three copies

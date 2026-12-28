@@ -7,6 +7,8 @@ import com.wanderwildwood.kotozute.R
 import com.wanderwildwood.kotozute.model.Conversation
 import com.wanderwildwood.kotozute.model.Message
 import com.wanderwildwood.kotozute.model.SignalThread
+import com.wanderwildwood.kotozute.util.Preferences
+import com.wanderwildwood.kotozute.util.QuietChats
 import io.realm.Realm
 
 /**
@@ -20,7 +22,8 @@ import io.realm.Realm
  * [SignalThread.muted], the flag notifications read. A text conversation is muted when its own
  * notifications have been switched off ([MUTED_TEXT_PREFIX]); switching them all off app-wide
  * is not a choice about any one conversation and leaves the count alone, as it leaves
- * "Keep muted chats archived" alone (`Preferences.keepsArchived`).
+ * "Keep muted chats archived" alone (`Preferences.keepsArchived`). While only chosen chats notify,
+ * the others are left out too ([QuietChats]).
  *
  * Glance puts the two on one line, "2 text chats · 1 Signal chat"; either is left out when it is
  * nothing, and so is the whole line when both are.
@@ -34,6 +37,8 @@ class UnreadOnLockScreen : GlanceProvider() {
     @Suppress("DEPRECATION")
     override fun lines(context: Context): List<Line> {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        val onlyChosen = prefs.getBoolean(Preferences.NOTIFY_ONLY_CHOSEN, false)
+        val chosen = prefs.getStringSet(Preferences.NOTIFY_CHOSEN, null).orEmpty()
         val (texts, signal) = Realm.getDefaultInstance().use { realm ->
             realm.refresh()
             val threads = realm.where(Conversation::class.java)
@@ -49,14 +54,18 @@ class UnreadOnLockScreen : GlanceProvider() {
                 .findAll()
                 .groupingBy { it.threadId }
                 .eachCount()
-            val texts = chatsWaiting(unreadTexts) { textMuted(prefs, it) }
+            val texts = chatsWaiting(unreadTexts) {
+                QuietChats.isQuiet(onlyChosen, chosen, QuietChats.textKey(it), textMuted(prefs, it))
+            }
 
             val signalThreads = realm.where(SignalThread::class.java)
                 .equalTo("archived", false)
                 .equalTo("deletedAt", 0L)
                 .greaterThan("unread", 0)
                 .findAll()
-            val muted = signalThreads.filter { it.muted }.map { it.threadKey }.toSet()
+            val muted = signalThreads.filter {
+                QuietChats.isQuiet(onlyChosen, chosen, QuietChats.signalKey(it.threadKey), it.muted)
+            }.map { it.threadKey }.toSet()
             val signal = chatsWaiting(signalThreads.associate { it.threadKey to it.unread }) { it in muted }
             texts to signal
         }

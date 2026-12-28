@@ -1252,6 +1252,7 @@ interface SignalRepository {
 
     fun setPinned(threadKey: String, pinned: Boolean)
 
+    /** Mute or unmute here, or, while only chosen chats notify, choose it or not. */
     fun setMuted(threadKey: String, muted: Boolean)
 
     /**

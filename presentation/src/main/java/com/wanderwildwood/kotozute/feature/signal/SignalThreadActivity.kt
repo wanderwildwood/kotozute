@@ -2218,7 +2218,7 @@ class SignalThreadActivity : QkThemedActivity() {
                             ThreadState(
                                 archived = it.archived,
                                 pinned = it.pinned,
-                                muted = it.muted,
+                                muted = prefs.isSignalQuiet(it.threadKey, it.muted),
                                 name = com.wanderwildwood.kotozute.signal.SignalName.of(
                                     name = it.title,
                                     number = it.counterpartNumber,
@@ -2972,6 +2972,7 @@ class SignalThreadActivity : QkThemedActivity() {
         // Whatever was announced about this conversation is answered by reading it.
         notifications.cancel(threadKey)
         // The note may have been paused, moved or finished from the notification meanwhile.
+        SignalVoicePlayer.speed = prefs.voiceSpeedTenths.get() / 10f
         SignalVoicePlayer.addListener(voiceListener)
         redrawVoiceRows()
         scheduleVoiceTick()
@@ -3912,6 +3913,12 @@ class SignalThreadActivity : QkThemedActivity() {
                 }
             }
 
+            b.voiceSpeed.setOnClickListener {
+                val next = SignalVoicePlayer.speedAfter(SignalVoicePlayer.speed)
+                prefs.voiceSpeedTenths.set((next * 10).toInt())
+                SignalVoicePlayer.speed = next
+            }
+
             b.voiceSeek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
                 private var wasPlaying = false
 
@@ -3958,6 +3965,13 @@ class SignalThreadActivity : QkThemedActivity() {
                 b.voicePlayPause.setImageResource(if (playing) R.drawable.exo_icon_pause else R.drawable.exo_icon_play)
                 b.voicePlayPause.contentDescription =
                     getString(if (playing) R.string.signal_voice_pause else R.string.signal_voice_play)
+            }
+
+            if (b.voiceSpeed.tag != SignalVoicePlayer.speed) {
+                b.voiceSpeed.tag = SignalVoicePlayer.speed
+                val shown = java.text.DecimalFormat("0.#").format(SignalVoicePlayer.speed)
+                b.voiceSpeed.text = getString(R.string.signal_voice_speed, shown)
+                b.voiceSpeed.contentDescription = getString(R.string.signal_voice_speed_cd, shown)
             }
 
             // Its length is only known once it has been loaded -- Signal's attachment record

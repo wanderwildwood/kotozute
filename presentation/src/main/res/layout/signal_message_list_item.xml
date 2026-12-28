@@ -120,7 +120,7 @@
          threads' voice notes look alike. No ripple on the button: on e-ink it is a smear. -->
     <LinearLayout
         android:id="@+id/voiceNote"
-        android:layout_width="240dp"
+        android:layout_width="264dp"
         android:layout_height="wrap_content"
         android:layout_marginBottom="2dp"
         android:gravity="center_vertical"
@@ -160,6 +160,17 @@
                 android:paddingStart="16dp"
                 android:paddingEnd="16dp" />
         </LinearLayout>
+
+        <!-- How fast it plays: each tap goes to the next speed. -->
+        <com.wanderwildwood.kotozute.common.widget.QkTextView
+            android:id="@+id/voiceSpeed"
+            style="@style/TextPrimary"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@null"
+            android:gravity="center"
+            android:maxLines="1"
+            android:textStyle="bold" />
     </LinearLayout>
 
     <!-- What this message is replying to, when it quotes something. Above the bubble and

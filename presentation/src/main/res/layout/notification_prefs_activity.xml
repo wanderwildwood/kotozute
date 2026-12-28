@@ -67,6 +67,14 @@
                 app:widget="@layout/settings_switch_widget" />
 
             <com.wanderwildwood.kotozute.common.widget.PreferenceView
+                android:id="@+id/onlyChosen"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:summary="@string/settings_only_chosen_summary"
+                app:title="@string/settings_only_chosen_title"
+                app:widget="@layout/settings_switch_widget" />
+
+            <com.wanderwildwood.kotozute.common.widget.PreferenceView
                 android:id="@+id/previews"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -154,10 +162,10 @@
 
     </com.wanderwildwood.kotozute.common.widget.PagingScrollView>
 
-    <!-- Mudita's 1dp rule under the top bar, in place of the inherited 8dp grey gradient. -->
+    <!-- A 3dp rule under the top bar, in place of the inherited 8dp grey gradient. -->
     <View
         android:layout_width="match_parent"
-        android:layout_height="1dp"
+        android:layout_height="3dp"
         android:background="#000000"
         app:layout_constraintTop_toBottomOf="@id/toolbar" />
 

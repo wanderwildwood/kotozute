@@ -153,8 +153,8 @@ class NotificationManagerImpl @Inject constructor(
      * Updates the notification for a particular conversation
      */
     override fun update(threadId: Long, silent: Boolean) {
-        // If notifications are disabled, don't do anything
-        if (!prefs.notifications(threadId).get()) {
+        // If notifications are disabled, or this conversation is a quiet one, don't do anything
+        if (prefs.isTextQuiet(threadId)) {
             return
         }
 

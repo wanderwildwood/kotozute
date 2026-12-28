@@ -1154,7 +1154,7 @@ class DesktopSyncServer(
         put("unread", t.unread > 0 || (joined?.isValid == true && joined.unread))
         put("rail", "signal")
         put("pinned", t.pinned)
-        put("muted", t.muted)
+        put("muted", prefs.isSignalQuiet(t.threadKey, t.muted))
         put("archived", t.archived)
         // No blocked flag: setBlocked acts on the Signal account itself and the state
         // lives there, not in this row, so there is nothing local to report. The browser
@@ -1562,8 +1562,8 @@ class DesktopSyncServer(
                 "unpin" -> conversationRepository.markUnpinned(threadId)
                 // Muting an SMS conversation is turning its notifications off. The phone
                 // writes the same preference, so the two surfaces cannot disagree.
-                "mute" -> prefs.notifications(threadId).set(false)
-                "unmute" -> prefs.notifications(threadId).set(true)
+                "mute" -> prefs.setTextQuiet(threadId, true)
+                "unmute" -> prefs.setTextQuiet(threadId, false)
                 "unread" -> messageRepository.markUnread(listOf(threadId))
                 "block" -> conversationRepository.markBlocked(listOf(threadId), blockingManager(), null)
                 "unblock" -> conversationRepository.markUnblocked(threadId)
@@ -2761,7 +2761,7 @@ class DesktopSyncServer(
         // What the row's own menu needs to label itself: an item that says "Pin" on an
         // already-pinned conversation is worse than no item.
         put("pinned", conversation.pinned)
-        put("muted", !prefs.notifications(conversation.id).get())
+        put("muted", prefs.isTextQuiet(conversation.id))
         put("archived", conversation.archived)
         put("blocked", conversation.blocked)
     }

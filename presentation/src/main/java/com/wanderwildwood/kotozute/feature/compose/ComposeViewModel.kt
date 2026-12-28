@@ -366,7 +366,7 @@ class ComposeViewModel @Inject constructor(
         disposables += conversation
                 .map { conversation -> conversation.id }
                 .distinctUntilChanged()
-                .subscribe { id -> newState { copy(muted = !prefs.notifications(id).get()) } }
+                .subscribe { id -> newState { copy(muted = prefs.isTextQuiet(id)) } }
 
         // Which of Pin and Unpin, Archive and Unarchive the menu offers.
         disposables += conversation
@@ -585,7 +585,7 @@ class ComposeViewModel @Inject constructor(
                 .filter { it == R.id.mute || it == R.id.unmute }
                 .withLatestFrom(conversation) { itemId, conversation ->
                     val notify = itemId == R.id.unmute
-                    prefs.notifications(conversation.id).set(notify)
+                    prefs.setTextQuiet(conversation.id, !notify)
                     newState { copy(muted = !notify) }
                     // As SignalThreadActivity does: a note on muting, none on unmuting.
                     if (!notify) view.showMuted()

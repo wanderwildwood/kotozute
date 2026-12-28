@@ -104,3 +104,10 @@ interface SignalCallControl {
     /** Hear the call on [output], for as long as it is there. */
     fun selectOutput(output: AudioOutput)
 }
+
+/**
+ * Whether the screen should go off while the phone is held to an ear: any call that is up or
+ * going out, heard on the earpiece. Never while one is ringing here, and never on the speaker
+ * or a headset, where a hand over the sensor is only a hand.
+ */
+fun SignalCallState.darkAtTheEar(): Boolean = CallAudioControls.of(this)?.output == AudioOutput.EARPIECE

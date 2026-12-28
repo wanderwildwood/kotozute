@@ -5677,8 +5677,8 @@ class SignalRepositoryImpl @Inject constructor(
                 SignalRepository.PersonAction.UNARCHIVE -> conversations.markUnarchived(listOf(id))
                 SignalRepository.PersonAction.PIN -> conversations.markPinned(id)
                 SignalRepository.PersonAction.UNPIN -> conversations.markUnpinned(id)
-                SignalRepository.PersonAction.MUTE -> prefs.notifications(id).set(false)
-                SignalRepository.PersonAction.UNMUTE -> prefs.notifications(id).set(true)
+                SignalRepository.PersonAction.MUTE -> prefs.setTextQuiet(id, true)
+                SignalRepository.PersonAction.UNMUTE -> prefs.setTextQuiet(id, false)
                 SignalRepository.PersonAction.UNREAD -> messages.markUnread(listOf(id))
                 SignalRepository.PersonAction.BLOCK ->
                     conversations.markBlocked(listOf(id), prefs.blockingManager.get(), null)
@@ -6736,6 +6736,12 @@ class SignalRepositoryImpl @Inject constructor(
     }
 
     override fun setMuted(threadKey: String, muted: Boolean) = runOffThread {
+        if (prefs.notifyOnlyChosen.get()) {
+            prefs.chooseSignal(threadKey, !muted)
+            // The choice is this phone's. The account hears of it only when a conversation it
+            // holds as muted is chosen, which has to undo that mute to mean anything.
+            if (muted || !mutedOnAccount(threadKey)) return@runOffThread
+        }
         editThread(threadKey) { it.muted = muted }
         markNeedsSync(threadKey)
         pushStorageNow()
@@ -6844,6 +6850,9 @@ class SignalRepositoryImpl @Inject constructor(
     }
 
     override fun isMuted(threadKey: String): Boolean =
+        prefs.isSignalQuiet(threadKey, mutedOnAccount(threadKey))
+
+    private fun mutedOnAccount(threadKey: String): Boolean =
         Realm.getDefaultInstance().use { realm ->
             realm.where(SignalThread::class.java)
                 .equalTo("threadKey", threadKey)

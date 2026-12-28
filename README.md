@@ -111,6 +111,9 @@ instead of Signal turns that around.
   conversation as "Not sent" and a notice offers **View safety number** or **Accept and send**
   (tap twice). Accepting trusts the new key and sends the waiting messages once, oldest first;
   nothing is sent before you accept. Compare the number with them first if the message is private
+- Only notify for chats I choose, in the notification settings: every conversation, text or
+  Signal, stays quiet until you unmute it, and Signal calls still ring. The choice is this phone's
+  and never changes a mute on your Signal account
 - Pin, mute, mark unread, archive, block, and a details screen with the pictures a conversation
   has carried
 - A deleted conversation, text or Signal, waits in Deleted for 30 days and can be put back; a new
@@ -220,7 +223,8 @@ Worth saying plainly, so nobody goes looking:
 
 Signal voice calls, both ways, with Signal's own calling library (RingRTC) at the version
 Signal Android uses. A call comes up over the lock screen the way a phone call does, rings with
-the phone's ringtone as the ringer setting allows, and keeps going with the screen off. One-to-one
+the phone's ringtone as the ringer setting allows, and keeps going with the screen off; held to
+an ear, the screen goes off by itself. One-to-one
 conversations have a phone at the top to call out; groups do not, because group calls are not
 supported.
 
@@ -379,7 +383,7 @@ the details, and the details are where a hand-rolled version silently differs.
 
 - **libsignal** (`org.signal:libsignal-android`) — AGPL-3.0, unmodified, linked. The protocol
   primitives, published by Signal as a binary. Nothing here reimplements any of it.
-- **RingRTC** (`org.signal:ringrtc-android` 2.74.0) — AGPL-3.0, unmodified, linked. Signal's
+- **RingRTC** (`org.signal:ringrtc-android` 2.78.2) — AGPL-3.0, unmodified, linked. Signal's
   calling library, WebRTC underneath it, published by Signal as a binary; its checksum is pinned
   to the one Signal Android pins. The call handling around it (`SignalCallEngine`) is a trimmed
   port of Signal Android's call manager, and the ringer and ringback are Signal's, sounds
@@ -387,8 +391,8 @@ the details, and the details are where a hand-rolled version silently differs.
 - **Signal's service layer** — AGPL-3.0, **copied into this repository and compiled here**, under
   `signal-service/`. Five of Signal Android's own modules (`lib/libsignal-service`, `lib/network`,
   `core/network`, `core/util-jvm`, `core/serialization`) taken at commit `2dd5703875`,
-  2026-11-24, the commit of release tag `v8.37.3`. **649 of the 685 copied files are
-  byte-identical to upstream at that commit** (measured 2026-12-27). The other 36 carry a fix the
+  2026-11-24, the commit of release tag `v8.37.3`. **648 of the 685 copied files are
+  byte-identical to upstream at that commit** (measured 2026-12-28). The other 37 carry a fix the
   build needs, the optional SOCKS proxy, or a later change of Signal's own taken early, and one
   upstream test keystore is left out; each, and the reason, is recorded in
   `signal-service/README.md`. Every file keeps its upstream copyright header and

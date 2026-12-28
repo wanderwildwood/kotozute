@@ -199,7 +199,7 @@ class MainViewModel @Inject constructor(
             InboxSelection.Row(
                 id = id,
                 pinned = pinned,
-                muted = !prefs.notifications(id).get(),
+                muted = prefs.isTextQuiet(id),
                 unread = unread,
                 canAddContact = recipients.size == 1 && recipients.first()?.contact == null
             )
@@ -210,7 +210,7 @@ class MainViewModel @Inject constructor(
             signalKey = item.thread.threadKey,
             joinedId = item.joined?.id,
             pinned = item.thread.pinned,
-            muted = item.thread.muted,
+            muted = prefs.isSignalQuiet(item.thread.threadKey, item.thread.muted),
             unread = item.unread,
             textIsNewer = item.textIsNewer
         )
@@ -831,7 +831,7 @@ class MainViewModel @Inject constructor(
                 .withLatestFrom(view.conversationsSelectedIntent) { itemId, ids ->
                     val chosen = InboxSelection.split(ids, selectedRows)
                     val notify = itemId == R.id.unmute
-                    chosen.sms.forEach { id -> prefs.notifications(id).set(notify) }
+                    chosen.sms.forEach { id -> prefs.setTextQuiet(id, !notify) }
                     actOnSignal(
                         view, chosen.signal,
                         if (notify) SignalRepository.PersonAction.UNMUTE else SignalRepository.PersonAction.MUTE

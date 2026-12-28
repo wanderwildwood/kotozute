@@ -301,6 +301,8 @@
     <string name="settings_notification_action_1">Button 1</string>
     <string name="settings_notification_action_2">Button 2</string>
     <string name="settings_notification_action_3">Button 3</string>
+    <string name="settings_only_chosen_title">Only notify for chats I choose</string>
+    <string name="settings_only_chosen_summary">Every chat stays quiet, new ones too, until you unmute it. Signal calls still ring</string>
     <string name="settings_notification_previews_title">Notification previews</string>
     <string name="settings_notification_previews_summary">Show name and message</string>
     <string name="settings_notification_wake_title">Wake screen</string>
@@ -496,6 +498,9 @@
     <string name="signal_voice_stop">Stop</string>
     <!-- Where a voice note is, and how long it is: "0:42 / 3:10". -->
     <string name="signal_voice_time">%1$s / %2$s</string>
+    <!-- How fast voice messages play: "1.5×". -->
+    <string name="signal_voice_speed">%1$s×</string>
+    <string name="signal_voice_speed_cd">Playback speed, %1$s times</string>
     <string name="signal_voice_channel">Voice messages</string>
     <string name="signal_gif_play">▶ GIF</string>
     <string name="signal_play_video">Play video</string>

@@ -38,6 +38,9 @@ class Preferences @Inject constructor(
 ) {
 
     companion object {
+        const val NOTIFY_ONLY_CHOSEN = "notifyOnlyChosen"
+        const val NOTIFY_CHOSEN = "notifyChosen"
+
         /** See [signalProxyEnabled]. Keys shared with the startup read, which has no Preferences yet. */
         const val SIGNAL_PROXY_ENABLED = "signalProxyEnabled"
         const val SIGNAL_PROXY_HOST = "signalProxyHost"
@@ -486,6 +489,8 @@ class Preferences @Inject constructor(
     val blockingManager = rxPrefs.getInteger("blockingManager", BLOCKING_MANAGER_QKSMS)
     val drop = rxPrefs.getBoolean("drop", false)
     val blockNonContacts = rxPrefs.getBoolean("blockNonContacts", false)
+    /** How fast voice messages play, in tenths: 10 is as they were spoken. */
+    val voiceSpeedTenths = rxPrefs.getInteger("voiceSpeedTenths", 10)
     val silentNotContact = rxPrefs.getBoolean("silentNotContact", false)
     val notifAction1 = rxPrefs.getInteger("notifAction1", NOTIFICATION_ACTION_READ)
     val notifAction2 = rxPrefs.getInteger("notifAction2", NOTIFICATION_ACTION_REPLY)
@@ -583,6 +588,41 @@ class Preferences @Inject constructor(
             0L -> default
             else -> rxPrefs.getBoolean("notifications_$threadId", default.get())
         }
+    }
+
+    /** "Only notify for chats I choose". See [QuietChats]. */
+    val notifyOnlyChosen = rxPrefs.getBoolean(NOTIFY_ONLY_CHOSEN, false)
+
+    /** The chosen ones, as [QuietChats] names them. Kept when the switch goes off. */
+    private val notifyChosen = rxPrefs.getStringSet(NOTIFY_CHOSEN, emptySet())
+
+    /** Whether this text conversation makes no notification. */
+    fun isTextQuiet(threadId: Long): Boolean = QuietChats.isQuiet(
+        notifyOnlyChosen.get(), notifyChosen.get(), QuietChats.textKey(threadId), !notifications(threadId).get()
+    )
+
+    /** Whether this Signal conversation makes no notification; [muted] is the account's own mute. */
+    fun isSignalQuiet(threadKey: String, muted: Boolean): Boolean = QuietChats.isQuiet(
+        notifyOnlyChosen.get(), notifyChosen.get(), QuietChats.signalKey(threadKey), muted
+    )
+
+    /**
+     * Mute or unmute on a text conversation. While only chosen chats notify, muting is taking
+     * the choice back and leaves the conversation's own mute alone.
+     */
+    fun setTextQuiet(threadId: Long, quiet: Boolean) {
+        if (notifyOnlyChosen.get()) choose(QuietChats.textKey(threadId), !quiet)
+        if (!quiet || !notifyOnlyChosen.get()) notifications(threadId).set(!quiet)
+    }
+
+    /** The choice alone. The account's mute is the repository's to change. */
+    fun chooseSignal(threadKey: String, chosen: Boolean) = choose(QuietChats.signalKey(threadKey), chosen)
+
+    @Synchronized
+    private fun choose(key: String, chosen: Boolean) {
+        val now = notifyChosen.get()
+        // A new set each time: the stored one must never be changed in place.
+        notifyChosen.set(if (chosen) now + key else now - key)
     }
 
     /**

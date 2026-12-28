@@ -17,6 +17,7 @@ import com.wanderwildwood.kotozute.R
 import com.wanderwildwood.kotozute.model.SignalThread
 import com.wanderwildwood.kotozute.repository.SignalCallState
 import com.wanderwildwood.kotozute.repository.SignalRepository
+import com.wanderwildwood.kotozute.repository.darkAtTheEar
 import dagger.android.AndroidInjection
 import io.reactivex.android.schedulers.AndroidSchedulers
 import io.reactivex.disposables.Disposable
@@ -40,6 +41,7 @@ class SignalCallService : Service() {
     private var watching: Disposable? = null
     private var ringer: IncomingRinger? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var earLock: PowerManager.WakeLock? = null
     private var inForeground = false
     private var withMicrophone = false
 
@@ -70,6 +72,7 @@ class SignalCallService : Service() {
     }
 
     private fun show(state: SignalCallState) {
+        darkenAtTheEar(state.darkAtTheEar())
         when (state) {
             is SignalCallState.Ringing -> {
                 foreground(ringingNotification(this, state.peer))
@@ -167,6 +170,30 @@ class SignalCallService : Service() {
             ).also { it.acquire(RING_WAKE_MS) }
     }
 
+    /**
+     * The screen off while the phone is at an ear, as in a phone call: a cheek must not press
+     * Mute or Hang up, and a dark panel draws nothing. The system watches the sensor and does
+     * the switching for as long as this lock is held (upstream's `LockManager`,
+     * `PROXIMITY_SCREEN_OFF_WAKE_LOCK`). Let go only once the ear has gone, or a call the other
+     * end hung up would light the screen against a cheek.
+     */
+    private fun darkenAtTheEar(dark: Boolean) {
+        if (dark == (earLock != null)) return
+        if (!dark) {
+            earLock?.let { if (it.isHeld) it.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY) }
+            earLock = null
+            return
+        }
+        val power = getSystemService(PowerManager::class.java)
+        if (!power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) return
+        earLock = power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "kotozute:signal-call-ear")
+            .also {
+                it.setReferenceCounted(false)
+                @Suppress("WakelockTimeout") // Held for exactly as long as the call is.
+                it.acquire()
+            }
+    }
+
     private fun stopRinging() {
         ringer?.stop()
         ringer = null
@@ -175,6 +202,7 @@ class SignalCallService : Service() {
     }
 
     private fun finish() {
+        darkenAtTheEar(false)
         waiter.removeCallbacksAndMessages(null)
         seenCall = false
         watching?.dispose()
@@ -187,6 +215,7 @@ class SignalCallService : Service() {
     }
 
     override fun onDestroy() {
+        darkenAtTheEar(false)
         stopRinging()
         watching?.dispose()
         super.onDestroy()

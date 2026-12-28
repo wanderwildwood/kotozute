@@ -198,7 +198,7 @@ class VoiceNotePlaybackService : Service(), SignalVoicePlayer.Listener {
                 .setState(
                     if (SignalVoicePlayer.isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
                     SignalVoicePlayer.positionOf(id).toLong(),
-                    if (SignalVoicePlayer.isPlaying) 1f else 0f
+                    if (SignalVoicePlayer.isPlaying) SignalVoicePlayer.speed else 0f
                 )
                 .build()
         )

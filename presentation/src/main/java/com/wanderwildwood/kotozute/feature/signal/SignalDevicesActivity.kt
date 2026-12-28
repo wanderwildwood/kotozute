@@ -58,7 +58,7 @@ class SignalDevicesActivity : QkThemedActivity() {
             setText(R.string.signal_devices_intro)
             column.addView(this)
         }
-        add = Button(this).apply {
+        add = houseButton().apply {
             setText(R.string.signal_devices_add)
             setOnClickListener { scan() }
             column.addView(this)
@@ -170,10 +170,17 @@ class SignalDevicesActivity : QkThemedActivity() {
         }
     }
 
+    /** The outlined button of the other screens. One made in code has to be given it by hand. */
+    private fun houseButton() = Button(this, null, 0, R.style.EInkButton).apply {
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = (12 * resources.displayMetrics.density).toInt() }
+    }
+
     private fun row(d: SignalDevice): View {
         val name = d.name.ifBlank { getString(R.string.signal_account_device_unnamed) }
-        val seen = android.text.format.DateFormat.getMediumDateFormat(this).format(java.util.Date(d.lastSeen))
-        return Button(this).apply {
+        val seen = lastSeenDay(this, d.lastSeen)
+        return houseButton().apply {
             text = getString(R.string.signal_devices_row, name, seen)
             setOnClickListener { confirmRemove(d, name) }
         }

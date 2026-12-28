@@ -65,6 +65,7 @@
     <!-- Only when an app that opens Signal link codes is on this phone. -->
     <Button
         android:id="@+id/openInSignal"
+        style="@style/EInkButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="16dp"

@@ -1183,7 +1183,7 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
                                 d.isPrimary -> activity.getString(R.string.signal_account_device_primary)
                                 else -> activity.getString(R.string.signal_account_device_unnamed)
                             }
-                            val seen = android.text.format.DateFormat.getMediumDateFormat(activity).format(java.util.Date(d.lastSeen))
+                            val seen = com.wanderwildwood.kotozute.feature.signal.lastSeenDay(activity, d.lastSeen)
                             append(activity.getString(R.string.signal_account_device_line, d.id, name, seen)).append('\n')
                         }
                         append(activity.getString(R.string.signal_account_unlink_note)).append("\n\n")

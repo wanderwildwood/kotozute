@@ -379,23 +379,25 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
 
             // start/stop audio binding.message recording
             binding.audioMsgRecord.setOnClickListener {
-                isRecording = !isRecording
-                recordAudioRecord.onNext(isRecording)
-                // Update icon based on state
-                if (isRecording) {
-                    binding.audioMsgRecord.setImageResource(R.drawable.exo_icon_stop)
-                    binding.audioMsgRecord.contentDescription = getString(R.string.signal_voice_stop)
-                } else {
-                    binding.audioMsgRecord.setImageResource(android.R.drawable.ic_btn_speak_now)
-                    binding.audioMsgRecord.contentDescription = getString(R.string.compose_record_audio_msg_cd)
-                }
+                recordAudioRecord.onNext(!isRecording)
             }
 
             recordAudioChronometer
-                .subscribeOn(AndroidSchedulers.mainThread())
+                // observeOn, not subscribeOn: cancelling arrives here from a background thread.
+                .observeOn(AndroidSchedulers.mainThread())
                 .distinctUntilChanged()
                 .autoDisposable(scope())
                 .subscribe {
+                    // The button follows the recording, not its own taps: opening the recorder
+                    // starts it too, and a button still showing the microphone then took the tap
+                    // meant to stop as a start, and threw away what had been said.
+                    isRecording = it
+                    binding.audioMsgRecord.setImageResource(
+                        if (it) R.drawable.exo_icon_stop else android.R.drawable.ic_btn_speak_now
+                    )
+                    binding.audioMsgRecord.contentDescription = getString(
+                        if (it) R.string.signal_voice_stop else R.string.compose_record_audio_msg_cd
+                    )
                     if (it) {
                         binding.audioMsgDuration.base = SystemClock.elapsedRealtime()
                         binding.audioMsgDuration.start()

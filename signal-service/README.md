@@ -164,10 +164,13 @@ One dependency version is **deliberately not** upstream's, and is commented in t
   and jackson-databind is what a Signal envelope's JSON goes through. Taking upstream's number
   would have been a downgrade of a deserialiser.
 
-**libsignal is upstream's pin**: 0.109.2, the `libsignal-client` version in Signal-Android's
-`gradle/libs.versions.toml` at `a01a37d5ef` (2026-12-09), for both `libsignal-client` here and
+**libsignal is Signal's newest release of it**: 0.110.0 (2026-12-18), one step past the
+`libsignal-client` version in Signal-Android's `gradle/libs.versions.toml` (0.109.2 at `a01a37d5ef`,
+2026-12-09), for both `libsignal-client` here and
 `libsignal-android` in the app. The pin is newer than the copied source, which stays at
-the commit named at the top; what the newer library asked of it is departure 9 above. RingRTC
+the commit named at the top; what the newer library asked of it is departure 9 above. 0.110.0
+moved the provisioning classes to `provisioning.v1` and kept the old names as aliases, which the
+copied source still uses. RingRTC
 (2.78.2) is upstream's of the same time, and so are OkHttp (5.3.2) and libphonenumber (9.0.41). Checksums in
 `gradle/verification-metadata.xml` are the ones Signal-Android pins where it pins them.
 

@@ -3914,7 +3914,7 @@ class SignalThreadActivity : QkThemedActivity() {
             }
 
             b.voiceSpeed.setOnClickListener {
-                val next = SignalVoicePlayer.speedAfter(SignalVoicePlayer.speed)
+                val next = VoiceSpeed.after(SignalVoicePlayer.speed)
                 prefs.voiceSpeedTenths.set((next * 10).toInt())
                 SignalVoicePlayer.speed = next
             }

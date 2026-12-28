@@ -73,20 +73,15 @@ object SignalVoicePlayer {
      */
     private val positions = HashMap<String, Int>()
 
-    /** Upstream's four, in the order its button goes through them (`PlaybackSpeedToggleTextView`). */
-    private val SPEEDS = listOf(1f, 1.5f, 2f, 0.5f)
-
     /** How fast voice notes play: one choice for all of them, set from the setting it is kept in. */
     var speed: Float = 1f
         set(value) {
-            val wanted = if (value in SPEEDS) value else 1f
+            val wanted = VoiceSpeed.orNormal(value)
             if (wanted == field) return
             field = wanted
             if (currentId != null) runCatching { QkMediaPlayer.speed = wanted }
             announce()
         }
-
-    fun speedAfter(speed: Float): Float = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.size]
 
     private val listeners = LinkedHashSet<Listener>()
     private val main = Handler(Looper.getMainLooper())

@@ -12,8 +12,14 @@ class VoiceSpeedTest {
 
     @Test
     fun `the button goes round all four and comes back`() {
-        val seen = generateSequence(1f) { SignalVoicePlayer.speedAfter(it) }.take(5).toList()
+        val seen = generateSequence(1f) { VoiceSpeed.after(it) }.take(5).toList()
         assertEquals(listOf(1f, 1.5f, 2f, 0.5f, 1f), seen)
+    }
+
+    @Test
+    fun `a speed that is not one of them plays as it was spoken`() {
+        assertEquals(1f, VoiceSpeed.orNormal(7f))
+        assertEquals(1.5f, VoiceSpeed.orNormal(15 / 10f))
     }
 }
 

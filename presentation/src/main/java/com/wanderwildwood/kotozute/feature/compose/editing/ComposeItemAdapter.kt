@@ -29,6 +29,7 @@ import com.wanderwildwood.kotozute.common.util.Colors
 import com.wanderwildwood.kotozute.common.util.extensions.forwardTouches
 import com.wanderwildwood.kotozute.common.util.extensions.resolveThemeColor
 import com.wanderwildwood.kotozute.common.util.extensions.setTint
+import com.wanderwildwood.kotozute.common.util.PeopleOrder
 import com.wanderwildwood.kotozute.extensions.associateByNotNull
 import com.wanderwildwood.kotozute.model.Contact
 import com.wanderwildwood.kotozute.model.ContactGroup
@@ -245,7 +246,9 @@ class ComposeItemAdapter @Inject constructor(
         holder.binding.title.text = group.title
 
         holder.binding.subtitle.isVisible = true
-        holder.binding.subtitle.text = group.contacts.joinToString(", ") { it.name }
+        holder.binding.subtitle.text = PeopleOrder
+                .sorted(group.contacts, { it.name }, { it.numbers.firstOrNull()?.address.orEmpty() })
+                .joinToString(", ") { it.name }
         holder.binding.subtitle.collapseEnabled = group.contacts.size > 1
 
         holder.binding.numbers.isVisible = false

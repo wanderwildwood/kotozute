@@ -43,6 +43,7 @@ import com.wanderwildwood.kotozute.common.Navigator
 import com.wanderwildwood.kotozute.common.base.QkViewModel
 import com.wanderwildwood.kotozute.common.util.ClipboardUtils
 import com.wanderwildwood.kotozute.common.util.MessageDetailsFormatter
+import com.wanderwildwood.kotozute.common.util.PeopleOrder
 import com.wanderwildwood.kotozute.common.util.extensions.makeToast
 import com.wanderwildwood.kotozute.common.widget.QkContextMenuRecyclerView
 import com.wanderwildwood.kotozute.compat.SubscriptionManagerCompat
@@ -483,6 +484,10 @@ class ComposeViewModel @Inject constructor(
                                         address = address,
                                         contact = lookupKey?.let(contactRepo::getUnmanagedContact))
                     }
+                }
+                // A whole group comes in at once, and in no order of its own
+                .map { people ->
+                    PeopleOrder.sorted(people, { it.contact?.name }, { phoneNumberUtils.displayNumber(it.address) })
                 }
                 .autoDisposable(view.scope())
                 .subscribe { chips ->

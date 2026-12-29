@@ -602,6 +602,15 @@ class DesktopSyncService : Service() {
 
         server = newServer
         isRunning = true
+        // Optional peer-to-peer QUIC tunnel: forwards streams to 127.0.0.1:PORT where
+        // DesktopSyncServer enforces the same pairing code and per-browser token.
+        if (prefs.desktopSyncIroh.get() && DesktopSyncIroh.isAvailable) {
+            DesktopSyncIroh.startAsync(filesDir, PORT) { _, _ ->
+                if (isRunning) postNotification()
+            }
+        } else {
+            DesktopSyncIroh.stop()
+        }
         // Started by itself (a reboot, an update, the system stopping the app), nothing else may
         // be running: Signal is asked for what it holds, as opening its screen would.
         newServer.catchUpSignal()
@@ -637,6 +646,7 @@ class DesktopSyncService : Service() {
             return
         }
         disposables.clear()
+        DesktopSyncIroh.stop()
         server?.stop()
         server = null
         isRunning = false
@@ -645,6 +655,7 @@ class DesktopSyncService : Service() {
 
     private fun stopRelay() {
         disposables.clear()
+        DesktopSyncIroh.stop()
         server?.stop()
         server = null
         isRunning = false
@@ -656,6 +667,7 @@ class DesktopSyncService : Service() {
 
     override fun onDestroy() {
         disposables.clear()
+        DesktopSyncIroh.stop()
         server?.stop()
         server = null
         // The switch is left as it is: only the user's Stop (stopRelay) turns it off. The system
@@ -678,8 +690,10 @@ class DesktopSyncService : Service() {
 
     private fun notificationText(): String {
         val address = findTailscaleAddress(this) ?: findLanAddress(this)
-        return if (address != null) getString(R.string.desktop_sync_notification_listening, "$address:$PORT")
-        else getString(R.string.desktop_sync_notification_waiting)
+        if (address != null) return getString(R.string.desktop_sync_notification_listening, "$address:$PORT")
+        val irohId = DesktopSyncIroh.endpointId
+        if (irohId != null) return getString(R.string.desktop_sync_notification_listening, "iroh://${irohId.take(12)}…")
+        return getString(R.string.desktop_sync_notification_waiting)
     }
 
     private fun buildNotification(contentText: String): Notification {

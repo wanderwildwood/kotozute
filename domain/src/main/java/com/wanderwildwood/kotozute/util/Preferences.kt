@@ -289,6 +289,13 @@ class Preferences @Inject constructor(
     val desktopSyncTls = rxPrefs.getBoolean("desktopSyncTls", false)
 
     /**
+     * Whether Desktop Sync also listens over Iroh (peer-to-peer QUIC TLS 1.3 with NAT traversal).
+     * Off by default: when enabled, the phone connects to n0's discovery/relay infrastructure to
+     * make itself reachable by its EndpointId without needing a VPN.
+     */
+    val desktopSyncIroh = rxPrefs.getBoolean("desktopSyncIroh", false)
+
+    /**
      * Whether the server says this account's primary device has gone idle.
      *
      * The warning that comes before a linked device is unlinked for it. Signal keeps the same

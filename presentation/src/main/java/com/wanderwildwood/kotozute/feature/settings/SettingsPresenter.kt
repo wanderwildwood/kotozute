@@ -161,6 +161,16 @@ class SettingsPresenter @Inject constructor(
         disposables += prefs.desktopSyncTls.asObservable()
             .subscribe { enabled -> newState { copy(desktopSyncTls = enabled) } }
 
+        disposables += prefs.desktopSyncIroh.asObservable()
+            .subscribe { enabled ->
+                newState {
+                    copy(
+                        desktopSyncIroh = enabled,
+                        desktopSyncSummary = desktopSyncSummary(prefs.desktopSyncEnabled.get()),
+                    )
+                }
+            }
+
         disposables += prefs.desktopSyncVpnOnly.asObservable()
             .subscribe { enabled ->
                 newState {
@@ -337,6 +347,13 @@ class SettingsPresenter @Inject constructor(
 
                         R.id.desktopSyncVpnOnly ->
                             prefs.desktopSyncVpnOnly.set(!prefs.desktopSyncVpnOnly.get())
+
+                        R.id.desktopSyncIroh -> {
+                            prefs.desktopSyncIroh.set(!prefs.desktopSyncIroh.get())
+                            if (prefs.desktopSyncEnabled.get()) {
+                                DesktopSyncService.rebind(context)
+                            }
+                        }
 
                         R.id.desktopSyncReset -> view.askDesktopSyncReset()
 
@@ -885,11 +902,13 @@ class SettingsPresenter @Inject constructor(
         if (!DesktopSyncService.isRunning) {
             return context.getString(R.string.settings_desktop_sync_summary_starting)
         }
+        val irohReady = prefs.desktopSyncIroh.get() &&
+            com.wanderwildwood.kotozute.feature.desktopsync.DesktopSyncIroh.endpointId != null
         val vpn = DesktopSyncService.findVpnAddress(context)
-        if (prefs.desktopSyncVpnOnly.get() && vpn == null) {
+        if (prefs.desktopSyncVpnOnly.get() && vpn == null && !irohReady) {
             return context.getString(R.string.settings_desktop_sync_summary_no_vpn)
         }
-        if (vpn == null && DesktopSyncService.findLanAddress(context) == null) {
+        if (vpn == null && DesktopSyncService.findLanAddress(context) == null && !irohReady) {
             return context.getString(R.string.settings_desktop_sync_summary_no_network)
         }
         return context.getString(R.string.settings_desktop_sync_summary_on)
@@ -902,7 +921,7 @@ class SettingsPresenter @Inject constructor(
      * restriction only VPN addresses are offered, because the others answer 403.
      */
     private fun desktopSyncUrls(): List<Pair<String, String>> {
-        return DesktopSyncService.reachableAddresses(context)
+        val urls = DesktopSyncService.reachableAddresses(context)
             .filter {
                 !prefs.desktopSyncVpnOnly.get() ||
                     it.first in DesktopSyncService.VPN_LABELS
@@ -910,6 +929,13 @@ class SettingsPresenter @Inject constructor(
             .map { (label, host) ->
                 label to DesktopSyncService.linkUrl(prefs.desktopSyncTls.get(), host, DesktopSyncService.PORT)
             }
+            .toMutableList()
+        if (prefs.desktopSyncIroh.get()) {
+            com.wanderwildwood.kotozute.feature.desktopsync.DesktopSyncIroh.endpointId?.let { id ->
+                urls += com.wanderwildwood.kotozute.feature.desktopsync.DesktopSyncIroh.linkEntry(id)
+            }
+        }
+        return urls
     }
 
 

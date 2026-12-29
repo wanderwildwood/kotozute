@@ -188,3 +188,8 @@
 -keep class org.signal.network.** { *; }
 -keep class org.signal.archive.proto.** { *; }
 -keepclassmembers class * extends com.squareup.wire.Message { *; }
+
+# Optional Iroh JNI bridge for Desktop Sync: native code resolves these methods by name.
+-keep class com.wanderwildwood.kotozute.feature.desktopsync.DesktopSyncIroh {
+    native <methods>;
+}

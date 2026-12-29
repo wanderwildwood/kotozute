@@ -80,6 +80,8 @@ The restriction is enforced per request rather than by binding only the VPN addr
 
 Don't port-forward the port, and don't expose it with Tailscale Funnel or anything like it.
 
+**Peer-to-peer (Iroh, optional):** For setups without a VPN (such as MuditaOS, which has no always-on VPN toggle after a reboot), `iroh-sync/` provides an optional Rust JNI transport over [Iroh](https://www.iroh.computer/) (end-to-end encrypted QUIC TLS 1.3 with NAT hole-punching and relay fallback). Off by default, and hidden unless `libkotozute_iroh.so` is built via `iroh-sync/build-android.sh`. When switched on, **Show link** lists an `iroh://...` address; run `kotozute-iroh-proxy <address>` on your computer and open `http://127.0.0.1:8420` in your browser, where the same six-digit pairing code and per-browser token apply while **VPN only** can remain on.
+
 Desktop Sync needs the `INTERNET` permission, which InkMessage deliberately left disabled and this app re-enables for exactly this feature. Leave it off and no server is ever started.
 
 ### Launcher badges

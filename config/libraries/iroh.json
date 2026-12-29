@@ -1,0 +1,9 @@
+{
+  "uniqueId": "computer.iroh:iroh",
+  "name": "iroh",
+  "description": "Peer-to-peer QUIC transport used by the optional Desktop Sync Iroh tunnel",
+  "website": "https://www.iroh.computer/",
+  "licenses": [
+    "Apache-2.0"
+  ]
+}

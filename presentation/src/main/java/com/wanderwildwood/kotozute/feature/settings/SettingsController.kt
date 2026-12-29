@@ -520,6 +520,10 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
         binding.desktopSyncTls.checkbox.isChecked = state.desktopSyncTls
         binding.desktopSyncVpnOnly.setVisible(state.desktopSyncEnabled)
         binding.desktopSyncVpnOnly.checkbox.isChecked = state.desktopSyncVpnOnly
+        binding.desktopSyncIroh.setVisible(
+            state.desktopSyncEnabled && com.wanderwildwood.kotozute.feature.desktopsync.DesktopSyncIroh.isAvailable
+        )
+        binding.desktopSyncIroh.checkbox.isChecked = state.desktopSyncIroh
         // A paired browser can be forgotten, one or all, with the server off too.
         val browserRows = desktopSyncBrowserRowsShown(state.desktopSyncEnabled, state.desktopSyncBrowsersCount)
         binding.desktopSyncReset.setVisible(browserRows)

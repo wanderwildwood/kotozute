@@ -66,5 +66,9 @@ key.properties
 # and it reached a commit once already.
 /bridge/bridge
 
+# Optional Iroh Rust build artifacts (built via iroh-sync/build-android.sh)
+/iroh-sync/target/
+presentation/src/main/jniLibs/*/libkotozute_iroh.so
+
 # Local working notes, not for publication.
 AGENTS.md

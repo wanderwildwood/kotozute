@@ -1134,6 +1134,8 @@
     <string name="desktop_sync_tls_unavailable">HTTPS is on, and the phone could not prepare its certificate</string>
     <string name="settings_desktop_sync_vpn_only_title">VPN only</string>
     <string name="settings_desktop_sync_vpn_only_summary">Refuse connections that don\'t come through a VPN</string>
+    <string name="settings_desktop_sync_iroh_title">Peer-to-peer (Iroh)</string>
+    <string name="settings_desktop_sync_iroh_summary">Reach Desktop Sync without a VPN, over encrypted QUIC. Uses n0\'s discovery and relay servers when on. Your computer runs kotozute-iroh-proxy with the address in Show link.</string>
     <string name="settings_desktop_sync_reset_title">Forget all browsers</string>
     <string name="settings_desktop_sync_reset_summary">Every browser will need a new code</string>
     <string name="settings_desktop_sync_reset_armed">Forget all — tap again</string>

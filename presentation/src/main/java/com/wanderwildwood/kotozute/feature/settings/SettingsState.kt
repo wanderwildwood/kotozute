@@ -75,6 +75,8 @@ data class SettingsState(
     val signalIsPrimary: Boolean = false,
     /** Desktop Sync serves over TLS. See [Preferences.desktopSyncTls]. */
     val desktopSyncTls: Boolean = false,
+    /** Desktop Sync also listens over Iroh. See [Preferences.desktopSyncIroh]. */
+    val desktopSyncIroh: Boolean = false,
     val signalStatusSummary: String = "",
     val signalKeepConnected: Boolean = false,
     /** The SOCKS proxy. See [com.wanderwildwood.kotozute.util.Preferences.signalProxyEnabled]. */

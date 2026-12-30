@@ -113,6 +113,13 @@ internal class SignalDataStore(
      * links to it. That is the safe direction and the library covers it: every send also ORs
      * in `needsSyncInResults`, which comes from what the *server* said about our account, so a
      * real sibling still gets its transcript on the first send after it appears.
+     *
+     * ⚠ A row alone is not a device. Unlinking a computer archives its session and leaves the
+     * row, and counting rows meant this said "yes" for good after that. Every send then asked
+     * the server for this phone's own keys, was told 409 (no other devices), and did it again
+     * at the next one, until the server refused with "limiting how fast this account can send".
+     * So only a session that can still be sent with counts, which is what
+     * `SignalServiceMessageSender.getEncryptedMessages` asks of each device too.
      */
     private fun accountHasOtherDevices(): Boolean = runCatching {
         val credentials = accounts.credentials()
@@ -123,9 +130,10 @@ internal class SignalDataStore(
         // Nullable: an account row exists before it has an identity. No aci is no siblings.
         val selfAci = credentials.aci
         if (selfAci.isNullOrBlank()) return@runCatching false
-        SignalSessionStore(db, ProtocolDatabase.ACCOUNT_ID_TYPE_ACI)
-            .deviceIdsFor(selfAci)
-            .any { it != credentials.deviceId }
+        val sessions = SignalSessionStore(db, ProtocolDatabase.ACCOUNT_ID_TYPE_ACI)
+        anyOtherDevice(sessions.deviceIdsFor(selfAci), credentials.deviceId) {
+            sessions.containsSession(org.signal.libsignal.protocol.SignalProtocolAddress(selfAci, it))
+        }
     }
         // A store that will not answer is not evidence of siblings. False is the safe way to
         // be wrong: it withholds a sync transcript the server will ask for anyway, where true
@@ -146,3 +154,7 @@ internal class SignalDataStore(
         hasOtherDevices = ::accountHasOtherDevices
     )
 }
+
+/** Whether any of [devices] besides [own] still has a session that can be sent with. */
+internal fun anyOtherDevice(devices: List<Int>, own: Int, usable: (Int) -> Boolean): Boolean =
+    devices.any { it != own && usable(it) }

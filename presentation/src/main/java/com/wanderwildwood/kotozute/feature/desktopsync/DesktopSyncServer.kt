@@ -21,6 +21,9 @@ import android.webkit.MimeTypeMap
 import com.wanderwildwood.kotozute.interactor.SyncMessages
 import com.wanderwildwood.kotozute.repository.ScheduledMessageRepository
 import com.wanderwildwood.kotozute.interactor.UpdateScheduledMessageAlarms
+import com.wanderwildwood.kotozute.model.MmsPart
+import com.wanderwildwood.kotozute.signal.VoiceNotes
+import com.wanderwildwood.kotozute.util.ContactCardFile
 import com.wanderwildwood.kotozute.util.DeletedFolder
 import com.wanderwildwood.kotozute.util.Preferences
 import kotlin.concurrent.thread
@@ -83,7 +86,12 @@ class DesktopSyncServer(
     private val scheduledMessageRepository: ScheduledMessageRepository,
     /** Re-arms the alarms after the browser adds one, the same call the phone makes. */
     private val updateScheduledMessageAlarms: UpdateScheduledMessageAlarms,
+    /** Re-reads the phone's contacts, so somebody just added has their name at once. */
+    private val syncContacts: () -> Unit,
 ) : NanoWSD(port) {
+
+    private val newContacts = NewContactStore(context)
+    private val signalRoutes = DesktopSyncSignalRoutes(context, signalRepository)
 
     /**
      * Whether this peer is allowed to talk to us at all, before the token is even looked at.
@@ -109,6 +117,15 @@ class DesktopSyncServer(
 
         /** An action name is a single short word; nothing larger is one. */
         private const val MAX_ACTION_BODY_BYTES = 256
+
+        /** A request with words in it: a contact, a group and its people, a poll, an edit. */
+        private const val MAX_WORDS_BODY_BYTES = 128 * 1024
+
+        /** A contact card bigger than this is not read: it would be mostly a photograph. */
+        private const val MAX_CARD_BYTES = 2 * 1024 * 1024
+
+        /** How many pictures and files the panel of them shows, newest first. */
+        private const val MAX_MEDIA = 600
 
         /** How much of a Signal attachment's start [sniffServedType] needs to see. */
         const val SNIFF_BYTES = 16
@@ -409,7 +426,7 @@ class DesktopSyncServer(
             // Served unauthenticated for the same reason as app.js: a stylesheet's @font-face
             // cannot carry an Authorization header. Neither this nor the list says anything
             // about the messages -- one is a system font, the other is Unicode's own catalogue.
-            "/emoji-font" -> return serveEmojiFont()
+            "/emoji-font" -> return serveEmojiFont(session)
             // What makes the dashboard installable: a browser reading these will offer to
             // put it in the menu with its own window and icon, which is a great deal
             // friendlier than "bookmark this URL with a token in it".
@@ -456,6 +473,12 @@ class DesktopSyncServer(
         val threadCrossMatch = Regex("^/api/threads/(-?\\d+)/cross$").find(uri)
         val threadInfoMatch = Regex("^/api/threads/(-?\\d+)/info$").find(uri)
         val threadLinkMatch = Regex("^/api/threads/(-?\\d+)/link$").find(uri)
+        val threadAboutMatch = Regex("^/api/threads/(-?\\d+)/about$").find(uri)
+        val threadGroupMatch = Regex("^/api/threads/(-?\\d+)/group$").find(uri)
+        val threadPollMatch = Regex("^/api/threads/(-?\\d+)/poll$").find(uri)
+        val threadMediaMatch = Regex("^/api/threads/(-?\\d+)/media$").find(uri)
+        val partCardMatch = Regex("^/api/cards/text/(\\d+)$").find(uri)
+        val signalCardMatch = Regex("^/api/cards/signal/([A-Za-z0-9_-]+(?:\\.[A-Za-z0-9]+)?)$").find(uri)
         val messageDeleteMatch = Regex("^/api/messages/(\\d+)/delete$").find(uri)
         val scheduledCancelMatch = Regex("^/api/scheduled/(\\d+)/cancel$").find(uri)
         val partMatch = Regex("^/api/parts/(\\d+)$").find(uri)
@@ -488,6 +511,31 @@ class DesktopSyncServer(
             uri == "/desktop-entry" && session.method == Method.GET -> serveDesktopEntry()
             uri == "/signal-link" && session.method == Method.GET -> serveSignalLink()
             uri == "/api/contacts" && session.method == Method.GET -> handleContacts(session)
+            uri == "/api/contacts" && session.method == Method.POST -> handleNewContact(session)
+            partCardMatch != null && session.method == Method.GET ->
+                handlePartCard(partCardMatch.groupValues[1].toLong())
+            signalCardMatch != null && session.method == Method.GET ->
+                handleSignalCard(signalCardMatch.groupValues[1])
+            threadAboutMatch != null && session.method == Method.GET ->
+                handleThreadAbout(threadAboutMatch.groupValues[1].toLong())
+            threadMediaMatch != null && session.method == Method.GET ->
+                handleThreadMedia(threadMediaMatch.groupValues[1].toLong())
+            threadGroupMatch != null && session.method == Method.GET ->
+                onSignalThread(threadGroupMatch.groupValues[1].toLong()) { signalRoutes.group(it) }
+            threadGroupMatch != null && session.method == Method.POST ->
+                onSignalThread(threadGroupMatch.groupValues[1].toLong(), session) { thread, request ->
+                    signalRoutes.changeGroup(thread, request)
+                }
+            threadPollMatch != null && session.method == Method.POST ->
+                onSignalThread(threadPollMatch.groupValues[1].toLong(), session) { thread, request ->
+                    signalRoutes.ask(thread, request)
+                }
+            uri == "/api/signal/people" && session.method == Method.GET ->
+                if (signalEnabled()) answer(signalRoutes.people()) else noSignal()
+            uri == "/api/signal/group" && session.method == Method.POST -> onSignal(session, signalRoutes::newGroup)
+            uri == "/api/signal/edit" && session.method == Method.POST -> onSignal(session, signalRoutes::edit)
+            uri == "/api/signal/vote" && session.method == Method.POST -> onSignal(session, signalRoutes::vote)
+            uri == "/api/signal/end-poll" && session.method == Method.POST -> onSignal(session, signalRoutes::endPoll)
             uri == "/api/sims" && session.method == Method.GET -> handleSims()
             uri == "/api/thread-for" && session.method == Method.GET -> handleThreadFor(session)
             messageDeleteMatch != null && session.method == Method.POST ->
@@ -524,11 +572,14 @@ class DesktopSyncServer(
      * Read from the system rather than bundled: it is already on every Kompakt, so it costs the
      * APK nothing. It is SIL OFL 1.1, so shipping it would be allowed -- this is only cheaper.
      * If a future MuditaOS moves it, the browser falls back to its own emoji and nothing breaks.
+     * The same happens where the font is one the browser cannot draw, see [canDrawEmojiFont].
      */
-    private fun serveEmojiFont(): Response {
+    private fun serveEmojiFont(session: IHTTPSession): Response {
         val font = java.io.File(EMOJI_FONT_PATH)
         if (!font.canRead())
             return jsonResponse(Response.Status.NOT_FOUND, JSONObject().put("error", "no emoji font"))
+        if (!canDrawEmojiFont(session.headers["user-agent"], colrVersion(font)))
+            return jsonResponse(Response.Status.NOT_FOUND, JSONObject().put("error", "not for this browser"))
 
         val stream = runCatching { font.inputStream() }.getOrNull()
             ?: return jsonResponse(Response.Status.NOT_FOUND, JSONObject().put("error", "font unreadable"))
@@ -1187,6 +1238,11 @@ class DesktopSyncServer(
         put("isMe", m.outgoing)
         put("read", m.read)
         put("rail", "signal")
+        // As with canWithdraw below: the phone's own rule, asked here and enforced there.
+        if (m.editableNow()) put("canEdit", true)
+        if (m.poll.isNotBlank()) {
+            pollJson(m.poll, m.outgoing, signalRepository.pollChosenByMe(m.poll))?.let { put("poll", it) }
+        }
         // Edited since it was sent: the phone marks it "Edited", and so does the page.
         if (m.revisionTs > 0) put("edited", true)
         // The same field the text rail sends, which the browser already draws. A Signal
@@ -1332,6 +1388,7 @@ class DesktopSyncServer(
                 if (id.isNotBlank()) put("url", "/api/signal/attachments/" + id)
                 put("type", type)
                 put("label", name.ifBlank { type })
+                if (id.isNotBlank() && ContactCardFile.isVCardType(type)) put("card", "/api/cards/signal/" + id)
                 put("isImage", type.startsWith("image"))
                 put("isVideo", type.startsWith("video"))
                 // Audio was the one kind with no branch in the browser, so a voice note
@@ -2185,6 +2242,7 @@ class DesktopSyncServer(
     private fun handleSend(session: IHTTPSession, threadId: Long): Response {
         val submission = readSubmission(session)
             ?: return jsonResponse(Response.Status.BAD_REQUEST, JSONObject().put("error", "bad request body"))
+        if (submission.voice) return handleSendVoice(threadId, submission)
 
         // Send it later. Handled before either rail's send, because from here on the two
         // branches differ and the scheduling does not: the phone holds the message and its
@@ -2227,45 +2285,7 @@ class DesktopSyncServer(
                 }
                 encoded += uri
             }
-            return try {
-                // The phone resolves the quote from its own copy of the thread, as it does for
-                // a reply written on the phone -- the browser only says which message.
-                signalRepository.send(thread.threadKey, body, encoded, submission.quoteTs)
-                notifyChanged()
-                jsonResponse(Response.Status.OK, JSONObject().put("ok", true))
-            } catch (changed: SafetyNumberChanged) {
-                // ⚠ Answered as a **decision**, not as an error string, and that distinction
-                // is the whole reason `SafetyNumberChanged` is a type. Its own documentation
-                // says a client owes the person the choice rather than the problem -- and the
-                // browser was doing precisely what that type was introduced to stop, failing
-                // the send with a sentence and leaving somebody to work out that the remedy
-                // lived on another screen. On the browser it was worse than that: there is no
-                // other screen, so the conversation was simply unsendable from here for ever.
-                //
-                // A changed key is routine -- a reinstall or a new phone produces one.
-                Timber.i("Desktop Sync: Signal send blocked by a changed safety number")
-                jsonResponse(
-                    Response.Status.CONFLICT,
-                    JSONObject()
-                        .put("error", changed.message ?: "the safety number changed")
-                        .put(
-                            "safetyNumber",
-                            JSONObject()
-                                .put("threadKey", changed.threadKey)
-                                // Null where the app has only an id: the browser says "them"
-                                // rather than showing somebody hexadecimal.
-                                .put("name", changed.name ?: JSONObject.NULL)
-                        )
-                )
-            } catch (t: Throwable) {
-                // Sending has no offline queue on purpose: better to say it did not go
-                // than to accept a message that never arrives.
-                Timber.w(t, "Desktop Sync: Signal send failed")
-                jsonResponse(
-                    Response.Status.INTERNAL_ERROR,
-                    JSONObject().put("error", context.sayFailure(t) ?: "the message could not be sent")
-                )
-            }
+            return sendSignal(thread, body, encoded, submission.quoteTs)
         }
 
         rejectionResponse(submission)?.let { return it }
@@ -2287,6 +2307,48 @@ class DesktopSyncServer(
         return jsonResponse(Response.Status.OK, JSONObject().put("ok", true))
     }
 
+    private fun sendSignal(thread: SignalThread, body: String, encoded: List<String>, quoteTs: Long): Response {
+        return try {
+            // The phone resolves the quote from its own copy of the thread, as it does for
+            // a reply written on the phone -- the browser only says which message.
+            signalRepository.send(thread.threadKey, body, encoded, quoteTs)
+            notifyChanged()
+            jsonResponse(Response.Status.OK, JSONObject().put("ok", true))
+        } catch (changed: SafetyNumberChanged) {
+            // ⚠ Answered as a **decision**, not as an error string, and that distinction
+            // is the whole reason `SafetyNumberChanged` is a type. Its own documentation
+            // says a client owes the person the choice rather than the problem -- and the
+            // browser was doing precisely what that type was introduced to stop, failing
+            // the send with a sentence and leaving somebody to work out that the remedy
+            // lived on another screen. On the browser it was worse than that: there is no
+            // other screen, so the conversation was simply unsendable from here for ever.
+            //
+            // A changed key is routine -- a reinstall or a new phone produces one.
+            Timber.i("Desktop Sync: Signal send blocked by a changed safety number")
+            jsonResponse(
+                Response.Status.CONFLICT,
+                JSONObject()
+                    .put("error", changed.message ?: "the safety number changed")
+                    .put(
+                        "safetyNumber",
+                        JSONObject()
+                            .put("threadKey", changed.threadKey)
+                            // Null where the app has only an id: the browser says "them"
+                            // rather than showing somebody hexadecimal.
+                            .put("name", changed.name ?: JSONObject.NULL)
+                    )
+            )
+        } catch (t: Throwable) {
+            // Sending has no offline queue on purpose: better to say it did not go
+            // than to accept a message that never arrives.
+            Timber.w(t, "Desktop Sync: Signal send failed")
+            jsonResponse(
+                Response.Status.INTERNAL_ERROR,
+                JSONObject().put("error", context.sayFailure(t) ?: "the message could not be sent")
+            )
+        }
+    }
+
     /** What a compose request carried, however it was encoded. */
     private class Submission(
         val body: String,
@@ -2299,7 +2361,9 @@ class DesktopSyncServer(
         /** When to send it, or 0 for now. Epoch milliseconds, the phone's own clock. */
         val at: Long = 0,
         /** The sent timestamp of the Signal message this replies to, or 0. */
-        val quoteTs: Long = 0
+        val quoteTs: Long = 0,
+        /** The one file is what the computer's microphone heard, to go as a voice message. */
+        val voice: Boolean = false
     )
 
     /**
@@ -2387,7 +2451,8 @@ class DesktopSyncServer(
             rejected = uploads.count { it == null },
             subId = multipartText(session, "subId").toIntOrNull() ?: NO_SUB_ID,
             at = multipartText(session, "at").toLongOrNull() ?: 0,
-            quoteTs = multipartText(session, "quoteTs").toLongOrNull() ?: 0
+            quoteTs = multipartText(session, "quoteTs").toLongOrNull() ?: 0,
+            voice = multipartText(session, "voice") == "1"
         )
     }
 
@@ -2817,28 +2882,7 @@ class DesktopSyncServer(
         val attachments = JSONArray()
         message.parts
             .filterNot { it.type == "application/smil" || it.type == "text/plain" }
-            .forEach { part ->
-                attachments.put(JSONObject().apply {
-                    put("id", part.id)
-                    // Where to fetch it. Sent rather than assembled in the browser because
-                    // the two rails keep their attachments in different places and answer
-                    // on different routes -- letting the row say where it lives means the
-                    // browser draws a Signal photo and an MMS photo with the same code.
-                    put("url", "/api/parts/${part.id}")
-                    put("type", part.type)
-                    put("label", part.getSummary() ?: part.type)
-                    // Drawn or played only when it will be served that way: see [inlinePartType].
-                    // An SVG is a download, not a picture.
-                    put("isImage", inlinePartType(part.type)?.startsWith("image/") == true)
-                    put("isVideo", part.type.startsWith("video"))
-                    // MMS carries recordings too -- the composer has always been able to
-                    // make them -- and they reached the browser as a download link for the
-                    // same reason Signal's did. MMS has no voice-note flag, so these are
-                    // audio and are not claimed to be more than that.
-                    put("isAudio", inlinePartType(part.type)?.startsWith("audio/") == true)
-                    put("isVoice", false)
-                })
-            }
+            .forEach { part -> attachments.put(partJson(part)) }
         if (attachments.length() > 0) put("attachments", attachments)
         // Reactions on this message, counted per emoji, in the same shape the Signal rail
         // sends. Without these the phone showed a reaction the browser did not.
@@ -2863,6 +2907,223 @@ class DesktopSyncServer(
                     }
             })
         }
+    }
+
+    /** One MMS part as the page draws it. */
+    private fun partJson(part: MmsPart) = JSONObject().apply {
+        put("id", part.id)
+        if (ContactCardFile.isVCardType(part.type)) put("card", "/api/cards/text/${part.id}")
+        // Where to fetch it. Sent rather than assembled in the browser because
+        // the two rails keep their attachments in different places and answer
+        // on different routes -- letting the row say where it lives means the
+        // browser draws a Signal photo and an MMS photo with the same code.
+        put("url", "/api/parts/${part.id}")
+        put("type", part.type)
+        put("label", part.getSummary() ?: part.type)
+        // Drawn or played only when it will be served that way: see [inlinePartType].
+        // An SVG is a download, not a picture.
+        put("isImage", inlinePartType(part.type)?.startsWith("image/") == true)
+        put("isVideo", part.type.startsWith("video"))
+        // MMS carries recordings too -- the composer has always been able to
+        // make them -- and they reached the browser as a download link for the
+        // same reason Signal's did. MMS has no voice-note flag, so these are
+        // audio and are not claimed to be more than that.
+        put("isAudio", inlinePartType(part.type)?.startsWith("audio/") == true)
+        put("isVoice", false)
+    }
+
+    private fun answer(answer: Answer): Response = jsonResponse(answer.status, answer.body)
+
+    private fun noSignal(): Response =
+        jsonResponse(Response.Status.NOT_FOUND, JSONObject().put("error", "not found"))
+
+    /** Runs [change] on the request's words, and tells every browser when it was done. */
+    private fun onSignal(session: IHTTPSession, change: (JSONObject) -> Answer): Response {
+        if (!signalEnabled()) return noSignal()
+        val request = readSmallJson(session, MAX_WORDS_BODY_BYTES)
+            ?: return jsonResponse(Response.Status.BAD_REQUEST, JSONObject().put("error", "bad request body"))
+        return answer(change(request).also { if (it.done) notifyChanged() })
+    }
+
+    private fun onSignalThread(threadId: Long, read: (SignalThread) -> Answer): Response =
+        signalThreadFor(threadId)?.let { answer(read(it)) } ?: noSignal()
+
+    private fun onSignalThread(
+        threadId: Long, session: IHTTPSession, change: (SignalThread, JSONObject) -> Answer
+    ): Response {
+        val thread = signalThreadFor(threadId) ?: return noSignal()
+        return onSignal(session) { change(thread, it) }
+    }
+
+    /**
+     * What the header of an open conversation needs and the list does not carry: whether it is
+     * a Signal group, and a number that is nobody's yet, so it can be added to the contacts.
+     * Asked once when a conversation is opened, since each answer is a look in the contacts.
+     */
+    private fun handleThreadAbout(threadId: Long): Response {
+        val about = JSONObject()
+        val signalThread = signalThreadFor(threadId)
+        val number = if (signalThread != null) {
+            if (signalThread.kind != "direct") about.put("group", true)
+            signalThread.counterpartNumber.takeIf { signalThread.kind == "direct" }
+        } else {
+            runCatching { conversationRepository.getConversation(threadId) }.getOrNull()
+                ?.recipients?.singleOrNull()?.address
+        }
+        if (number != null && isPersonsNumber(number) && !known(number)) about.put("newNumber", number)
+        return jsonResponse(Response.Status.OK, about)
+    }
+
+    /** True too when the phone cannot say, so nobody is offered to be added twice. */
+    private fun known(number: String): Boolean =
+        runCatching { contactRepository.isContact(number) }.getOrDefault(true)
+
+    /**
+     * Saves somebody to the phone's contacts, in the address book the Connections app would use.
+     *
+     * Only the phone's own screen can allow this app to change contacts, so the first request
+     * puts the question there and answers that it is waiting; the page keeps what was typed.
+     */
+    private fun handleNewContact(session: IHTTPSession): Response {
+        val request = readSmallJson(session, MAX_WORDS_BODY_BYTES)
+            ?: return jsonResponse(Response.Status.BAD_REQUEST, JSONObject().put("error", "bad request body"))
+        fun strings(name: String) =
+            request.optJSONArray(name)?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+        val contact = NewContact.of(request.optString("name"), strings("numbers"), strings("emails"))
+            ?: return jsonResponse(
+                Response.Status.BAD_REQUEST, JSONObject().put("error", "A contact needs a name and a number.")
+            )
+        if (contact.numbers.isNotEmpty() && contact.numbers.all(::known)) {
+            return jsonResponse(
+                Response.Status.CONFLICT, JSONObject().put("error", "That number is already in the phone's contacts.")
+            )
+        }
+        if (!newContacts.allowed()) {
+            val asked = newContacts.askOnPhone()
+            return jsonResponse(Response.Status.CONFLICT, JSONObject().put("waiting", asked).put(
+                "error",
+                if (asked) "The phone is asking whether this may add contacts. Answer its notification, then press Save again."
+                else "The phone does not let Messaging add contacts yet. Allow Contacts for Messaging in the phone's settings, then press Save again."
+            ))
+        }
+        return runCatching { newContacts.save(contact) }.fold(
+            onSuccess = {
+                runCatching { syncContacts() }.onFailure { Timber.w(it, "Desktop Sync: contacts not re-read") }
+                notifyChanged()
+                jsonResponse(Response.Status.OK, JSONObject().put("ok", true))
+            },
+            onFailure = {
+                Timber.w(it, "Desktop Sync: a contact was not saved")
+                jsonResponse(
+                    Response.Status.INTERNAL_ERROR, JSONObject().put("error", "The phone could not save that contact.")
+                )
+            }
+        )
+    }
+
+    private fun handlePartCard(partId: Long): Response {
+        val part = messageRepository.getPart(partId)?.takeIf { ContactCardFile.isVCardType(it.type) }
+        return cardResponse(part?.let { runCatching { context.contentResolver.openInputStream(it.getUri()) }.getOrNull() })
+    }
+
+    private fun handleSignalCard(id: String): Response =
+        if (!signalEnabled()) noSignal()
+        else cardResponse(runCatching { signalRepository.openAttachment(id)?.stream }.getOrNull())
+
+    /** Who is on a contact card. Read here rather than in the page, which would need a parser of its own. */
+    private fun cardResponse(stream: InputStream?): Response {
+        val card = stream?.use { input ->
+            runCatching {
+                val bytes = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                while (bytes.size() <= MAX_CARD_BYTES) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    bytes.write(buffer, 0, n)
+                }
+                bytes.toByteArray().takeIf { it.size <= MAX_CARD_BYTES }?.let { readCard(String(it, Charsets.UTF_8)) }
+            }.getOrNull()
+        } ?: return jsonResponse(Response.Status.NOT_FOUND, JSONObject().put("error", "that card could not be read"))
+        return jsonResponse(Response.Status.OK, JSONObject()
+            .put("name", card.name)
+            .put("numbers", JSONArray(card.numbers))
+            .put("emails", JSONArray(card.emails))
+            .put("known", card.numbers.isNotEmpty() && card.numbers.all(::known)))
+    }
+
+    /** Every picture, video and file of one conversation, newest first. */
+    private fun handleThreadMedia(threadId: Long): Response {
+        val items = JSONArray()
+        val signalThread = signalThreadFor(threadId)
+        if (signalThread != null) {
+            runCatching { signalRepository.getMessagesSnapshot(signalThread.threadKey, MESSAGE_MAX_LIMIT) }
+                .getOrDefault(emptyList())
+                .sortedByDescending { it.date }
+                .forEach { m ->
+                    val attachments = signalAttachmentsJson(m) ?: return@forEach
+                    for (i in 0 until attachments.length()) {
+                        val a = attachments.getJSONObject(i)
+                        if (a.has("url") && items.length() < MAX_MEDIA) items.put(a.put("date", m.date))
+                    }
+                }
+        } else {
+            Realm.getDefaultInstance().use { realm ->
+                realm.where(MmsPart::class.java)
+                    .equalTo("messages.threadId", threadId)
+                    .notEqualTo("type", "application/smil")
+                    .notEqualTo("type", "text/plain")
+                    .findAll()
+                    .mapNotNull { part -> part.messages?.firstOrNull()?.let { it.date to part } }
+                    .sortedByDescending { (date, _) -> date }
+                    .take(MAX_MEDIA)
+                    .forEach { (date, part) -> items.put(partJson(part).put("date", date)) }
+            }
+        }
+        return jsonResponse(Response.Status.OK, JSONObject().put("items", items))
+    }
+
+    /**
+     * Sends what the computer's microphone heard, made into what the phone's own recorder
+     * makes for each kind of conversation. See [RecordedVoice].
+     */
+    private fun handleSendVoice(threadId: Long, submission: Submission): Response {
+        rejectionResponse(submission)?.let { return it }
+        val recording = submission.attachments.singleOrNull()
+            ?: return jsonResponse(Response.Status.BAD_REQUEST, JSONObject().put("error", "no recording"))
+        val signalThread = signalThreadFor(threadId)
+        val kind = if (signalThread != null) RecordedVoice.Kind.SIGNAL else RecordedVoice.Kind.TEXT
+        val sound = try {
+            RecordedVoice.encode(recording.getResourceBytes(context), kind)
+        } catch (failure: Exception) {
+            Timber.w(failure, "Desktop Sync: a recording would not encode")
+            return jsonResponse(
+                Response.Status.INTERNAL_ERROR, JSONObject().put("error", "The phone could not use that recording.")
+            )
+        } finally {
+            recording.removeCacheFile()
+        }
+
+        if (signalThread != null) {
+            val uri = VoiceNotes.mark(
+                "data:${VoiceNotes.CONTENT_TYPE};base64," +
+                    android.util.Base64.encodeToString(sound, android.util.Base64.NO_WRAP)
+            )
+            return sendSignal(signalThread, "", listOf(uri), submission.quoteTs)
+        }
+
+        val conversation = conversationRepository.getConversation(threadId)
+            ?: return jsonResponse(Response.Status.NOT_FOUND, JSONObject().put("error", "no such thread"))
+        val temp = java.io.File.createTempFile("voice", ".${kind.extension}", context.cacheDir)
+        val staged = try {
+            temp.writeBytes(sound)
+            stageUpload(context, temp, temp.name)
+        } finally {
+            temp.delete()
+        } ?: return jsonResponse(Response.Status.INTERNAL_ERROR, JSONObject().put("error", "that recording was lost"))
+        val failed = sendAndWait(
+            conversation.id, conversation.recipients.map { it.address }, conversation.sendAsGroup, "", listOf(staged)
+        )
+        return if (failed) sendFailureResponse() else jsonResponse(Response.Status.OK, JSONObject().put("ok", true))
     }
 
     /**

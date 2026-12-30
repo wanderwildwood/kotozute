@@ -297,6 +297,8 @@ dependencies {
     androidTestImplementation "org.mockito:mockito-android:$mockito_version"
     testImplementation "androidx.test:runner:$androidx_testrunner_version"
     testImplementation "junit:junit:$junit_version"
+    // The one on the classpath is Android's stub, which throws; Desktop Sync answers in JSON.
+    testImplementation "org.json:json:20260814"
     testImplementation "org.mockito:mockito-core:$mockito_version"
 
     // moshi

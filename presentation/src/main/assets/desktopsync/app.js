@@ -196,6 +196,14 @@ const fileFieldEl = document.getElementById('fileField');
 const attachmentsEl = document.getElementById('attachments');
 const replyingEl = document.getElementById('replying');
 const emojiBtnEl = document.getElementById('emojiBtn');
+const micEl = document.getElementById('mic');
+const recordRowEl = document.getElementById('recordRow');
+const recordTimeEl = document.getElementById('recordTime');
+const recordSendEl = document.getElementById('recordSend');
+const recordCancelEl = document.getElementById('recordCancel');
+const newGroupBtnEl = document.getElementById('newGroupBtn');
+const addContactBtnEl = document.getElementById('addContactBtn');
+const moreBtnEl = document.getElementById('moreBtn');
 const emojiPanelEl = document.getElementById('emojiPanel');
 const emojiTabsEl = document.getElementById('emojiTabs');
 const emojiGridEl = document.getElementById('emojiGrid');
@@ -386,7 +394,8 @@ const drafts = {};
  * old text with an empty recipient reads as a bug rather than a saved draft.
  */
 function stashDraft() {
-  if (composeMode || activeThreadId === null) return;
+  // The box holds a message being edited, not something unsent.
+  if (editing || composeMode || activeThreadId === null) return;
   const key = String(activeThreadId);
   const text = bodyEl.value;
   if (text.trim()) drafts[key] = text;
@@ -488,6 +497,9 @@ function simLabel(subId) {
 }
 
 function enterComposeMode() {
+  cancelEdit();
+  cancelRecording();
+  clearReply();
   stashDraft(); // must run before composeMode/activeThreadId change out from under it
   composeMode = true;
   activeThreadId = null;
@@ -496,8 +508,11 @@ function enterComposeMode() {
   toWrapEl.hidden = false;
   // Only when there is genuinely a choice; see loadSims.
   simFieldEl.hidden = sims.length < 2;
-  // A new conversation always starts on SMS; there is no Signal compose path yet. Without
-  // this the rail of the last thread opened would linger and gate the composer.
+  hideThreadButtons();
+  newGroupBtnEl.hidden = false;
+  // What is typed here starts as a text; somebody on Signal is reached by picking them, and
+  // a Signal group by "New group". Without this the rail of the last thread opened would
+  // linger and gate the composer.
   activeThreadRail = 'sms';
   toFieldEl.value = '';
   chosenAddress = null;
@@ -514,6 +529,7 @@ function enterComposeMode() {
 
 function exitComposeMode() {
   composeMode = false;
+  newGroupBtnEl.hidden = true;
   toWrapEl.hidden = true;
   simFieldEl.hidden = true;
   toFieldEl.value = '';
@@ -669,13 +685,14 @@ function renderAttachments() {
 function updateSendEnabled() {
   const canSend = !bodyEl.disabled && (bodyEl.value.trim() !== '' || pending.length > 0);
   sendEl.disabled = !canSend;
-  attachEl.disabled = bodyEl.disabled;
+  attachEl.disabled = bodyEl.disabled || !!editing;
   emojiBtnEl.disabled = bodyEl.disabled;
+  micEl.disabled = bodyEl.disabled || composeMode || !!editing || !!recording || activeThreadId === null;
   // A scheduled message is text only, on both rails: an attachment would have to be kept
   // somewhere until the alarm fires, and cleaned up if the message is cancelled, which is
   // a queue with an owner rather than a field on a row.
   laterEl.disabled = bodyEl.disabled || bodyEl.value.trim() === '' || pending.length > 0
-    || composeMode || activeThreadId === null;
+    || composeMode || !!editing || activeThreadId === null;
   if (laterEl.disabled && !laterRowEl.hidden) hideLater();
 }
 
@@ -741,7 +758,13 @@ laterConfirmEl.addEventListener('click', async () => {
   statusEl.textContent = 'scheduled';
 });
 
-attachEl.addEventListener('click', () => fileFieldEl.click());
+attachEl.addEventListener('click', e => {
+  // A poll is Signal's, so only there is there anything to choose.
+  if (composeMode || activeThreadRail !== 'signal') { fileFieldEl.click(); return; }
+  e.stopPropagation();
+  const r = attachEl.getBoundingClientRect();
+  showMenu([['Picture, video or contact\u2026', () => fileFieldEl.click()], ['Poll\u2026', askNewPoll]], r.left, r.top - 90);
+});
 fileFieldEl.addEventListener('change', () => addFiles(fileFieldEl.files));
 
 /* Paste a screenshot straight into the composer -- the fastest path from a screen grab to a
@@ -1120,6 +1143,12 @@ async function getPolled(path) {
   return { res, data: JSON.parse(text) };
 }
 
+/** The tab says how many conversations wait: "(3) Messaging". The inbox only, never the archive. */
+function showUnreadInTitle(threads) {
+  const waiting = threads.filter(t => t.unread).length;
+  document.title = (waiting ? '(' + waiting + ') ' : '') + 'Messaging';
+}
+
 async function loadThreads() {
   const { res, data: threads } = await getPolled('/api/threads' + (showingArchived ? '?archived=1' : ''));
   if (!threads) {
@@ -1128,6 +1157,7 @@ async function loadThreads() {
     return;
   }
   lastThreads = threads;
+  if (!showingArchived) { showUnreadInTitle(threads); notifyNew(threads); }
 
   // Same reasoning as loadMessages: don't rebuild the list (and lose its scroll
   // position) on every poll tick when nothing changed. The filter text is part of
@@ -1295,6 +1325,7 @@ const SMS_REACTIONS = ['\u2764\ufe0f', '\uD83D\uDC4D', '\uD83D\uDC4E', '\uD83D\u
 let replyTo = null;
 
 function startReply(m) {
+  cancelEdit();
   const who = m.isMe ? 'You' : (m.from || paneTitleEl.textContent || '');
   const what = (m.body || '').replace(/\s+/g, ' ').trim() || '(a picture)';
   replyTo = { threadId: activeThreadId, date: m.date };
@@ -1309,7 +1340,53 @@ function clearReply() {
   replyingEl.textContent = '';
 }
 
-replyingEl.addEventListener('click', clearReply);
+replyingEl.addEventListener('click', () => { if (editing) cancelEdit(); else clearReply(); });
+
+/** The sent Signal message being edited, with whatever was in the box before; or null. */
+let editing = null;
+
+function startEdit(m) {
+  cancelEdit();
+  clearReply();
+  hideLater();
+  editing = { id: m.signalId, body: m.body || '', before: bodyEl.value };
+  replyingEl.textContent = 'Editing your message \u2014 click to cancel';
+  replyingEl.hidden = false;
+  sendEl.textContent = 'Save';
+  bodyEl.value = editing.body;
+  autoGrow();
+  updateSendEnabled();
+  bodyEl.focus();
+}
+
+/** Leaves the message as it was, and puts back what was being written before. */
+function cancelEdit() {
+  if (!editing) return;
+  const before = editing.before;
+  editing = null;
+  replyingEl.hidden = true;
+  replyingEl.textContent = '';
+  sendEl.textContent = 'Send';
+  bodyEl.value = before;
+  autoGrow();
+  updateSendEnabled();
+}
+
+async function saveEdit() {
+  const text = bodyEl.value.trim();
+  const was = editing;
+  if (!text) return;
+  if (text === was.body.trim()) { cancelEdit(); return; }
+  sendEl.disabled = true;
+  const answer = await postJson('/api/signal/edit', { messageId: was.id, body: text });
+  updateSendEnabled();
+  if (answer.error) { statusEl.textContent = answer.error; return; }
+  clearSendFailure();
+  if (editing === was) cancelEdit();
+  lastMessagesSig = '';
+  await loadMessages();
+  await loadThreads();
+}
 
 /** The quote field for a send from [threadId], or nothing when it is not a reply there. */
 function replyFields(threadId) {
@@ -1339,6 +1416,8 @@ function openMessageMenu(m, x, y, selected) {
   const canReact = isSignal ? !!m.signalId : !!text || (m.attachments || []).length > 0;
   const mine = ((m.reactions || []).find(r => r.mine) || {}).emoji || '';
   if (isSignal && canReact) items.push(['Reply', () => startReply(m)]);
+  // The phone's own rule, sent with the message like canWithdraw below.
+  if (isSignal && m.signalId && m.canEdit) items.push(['Edit', () => startEdit(m)]);
   // A highlight is what the person meant to copy; the whole message stays one item below.
   if (selected && selected.trim()) items.push(['Copy selection', () => copyText(selected)]);
   if (text) items.push(['Copy text', () => copyText(text)]);
@@ -1602,6 +1681,7 @@ async function runThreadAction(t, action, label) {
       messagesEl.innerHTML = '';
       bodyEl.disabled = true;
       crossBtnEl.hidden = true;
+      hideThreadButtons();
     }
     lastThreadsSig = '';
     await loadThreads();
@@ -1613,6 +1693,8 @@ async function runThreadAction(t, action, label) {
 const archiveBtn = document.getElementById('archiveBtn');
 
 archiveBtn.addEventListener('click', async () => {
+  cancelEdit();
+  cancelRecording();
   showingArchived = !showingArchived;
   archiveBtn.textContent = showingArchived ? '← Inbox' : 'Archived';
   // The open conversation may not be on the shelf being shown; leaving it open would put
@@ -1624,6 +1706,7 @@ archiveBtn.addEventListener('click', async () => {
   paneTitleEl.textContent = 'Select a conversation';
   bodyEl.disabled = true;
   crossBtnEl.hidden = true;
+  hideThreadButtons();
   await loadThreads();
 });
 
@@ -1784,6 +1867,9 @@ async function openSettings() {
   themeVal.textContent = themeLabel();
   theme.querySelector('.label').append(themeVal);
   settingsPanelEl.append(theme);
+
+  settingsPanelEl.append(settingRow('Notifications',
+    'Who wrote and what, while this page is in the background', notifyOn(), setNotify));
 
   settingsPanelEl.append(actionRow('Launcher',
     'Keep this as an app on this computer',
@@ -2135,6 +2221,9 @@ markAllBtn.addEventListener('click', async () => {
 });
 
 async function selectThread(id, title, find, pairWith) {
+  cancelEdit();
+  cancelRecording();
+  hideThreadButtons();
   stashDraft(); // capture unsent text for the thread we're leaving, before it changes
   clearReply();
   exitComposeMode();
@@ -2178,6 +2267,7 @@ async function selectThread(id, title, find, pairWith) {
     }
   }
   loadCrossRail(id);
+  loadAbout(id);
 }
 
 /**
@@ -2454,7 +2544,9 @@ async function loadMessages() {
     (messages.length ? messages[messages.length - 1].id + ':' + messages[messages.length - 1].date : '') + ':' +
     // And its words: an edit keeps the id, the date and the status, so without them an edited
     // message went on showing what it said before until another conversation was opened.
-    messages.map(m => (m.status || '') + (m.edited ? 'e' : '') + (m.body || '') + (m.reactions || []).map(r => r.emoji + r.count + (r.mine ? '*' : '') + (r.names || []).join(',')).join('')).join('|');
+    messages.map(m => (m.status || '') + (m.edited ? 'e' : '') + (m.body || '') + (m.reactions || []).map(r => r.emoji + r.count + (r.mine ? '*' : '') + (r.names || []).join(',')).join('') +
+      // And a poll's votes, which arrive on a message that is otherwise the same.
+      (m.poll ? JSON.stringify(m.poll) : '') + (m.canEdit ? 'c' : '')).join('|');
   if (sig === lastMessagesSig) return;
   const isNewThread = !lastMessagesSig.startsWith(forThread + ':');
   lastMessagesSig = sig;
@@ -2495,7 +2587,9 @@ async function loadMessages() {
     const bubble = document.createElement('div');
     bubble.className = 'bubble';
     const text = (m.body || '').trim();
-    if (text) appendStyled(bubble, m.body || '', m.styles || []);
+    // A poll's words are its question, which drawPoll shows with the answers.
+    if (m.poll) bubble.append(drawPoll(m));
+    else if (text) appendStyled(bubble, m.body || '', m.styles || []);
     if (findQuery && text.toLowerCase().includes(findQuery.toLowerCase())) {
       wrap.classList.add('match');
     }
@@ -2643,6 +2737,8 @@ async function loadMessages() {
             caption.remove();
           });
           bubble.append(caption, audio);
+        } else if (att.card) {
+          bubble.append(drawCard(att));
         } else {
           const link = document.createElement('a');
           link.className = 'attachLink';
@@ -2654,7 +2750,7 @@ async function loadMessages() {
         }
       });
 
-    if (!text && !(m.attachments || []).length) bubble.textContent = '';
+    if (!text && !m.poll && !(m.attachments || []).length) bubble.textContent = '';
 
     // A message that did not go has to say so. The phone knows within a second or two —
     // a SIM it cannot send on, no radio — and until this was here the bubble looked
@@ -2778,6 +2874,7 @@ composerEl.addEventListener('submit', async e => {
   const text = bodyEl.value.trim();
   // A picture with no caption is a perfectly good message.
   if (!text && pending.length === 0) return;
+  if (editing) { await saveEdit(); return; }
 
   if (composeMode) {
     const to = resolveRecipient();
@@ -2810,7 +2907,8 @@ composerEl.addEventListener('submit', async e => {
     await loadThreads();
     // Jump into the conversation that was just created, if the phone told us which.
     if (result.threadId) {
-      await selectThread(result.threadId, to);
+      const made = lastThreads.find(t => t.id === result.threadId);
+      await selectThread(result.threadId, (made && made.title) || to);
     } else {
       paneTitleEl.textContent = 'Sent';
     }
@@ -2862,6 +2960,735 @@ composerEl.addEventListener('submit', async e => {
     await reportSendFailure(result);
   }
 });
+
+/* ── Things a panel or a menu asks for ─────────────────────────────────────────
+ * Adding a contact, making a group, asking a poll. All of them are asked in the info panel
+ * and done by the phone; what the phone refuses is said in the panel, with what was typed
+ * still in it. */
+
+/** POST [body] as JSON; the phone's answer, always with `error` in it when it did not work. */
+async function postJson(path, body) {
+  try {
+    const res = await api(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify(body)
+    });
+    const answer = await res.json().catch(() => ({}));
+    if (!res.ok && !answer.error) answer.error = 'that did not work';
+    return answer;
+  } catch (e) {
+    return { error: 'the phone did not answer' };
+  }
+}
+
+/** A menu at a point, made of [label, action, danger]; the same one the rows open. */
+function showMenu(items, x, y) {
+  threadMenuEl.innerHTML = '';
+  items.forEach(([label, run, danger]) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    if (danger) b.className = 'danger';
+    b.addEventListener('click', () => { closeThreadMenu(); run(); });
+    threadMenuEl.append(b);
+  });
+  threadMenuEl.hidden = false;
+  const r = threadMenuEl.getBoundingClientRect();
+  threadMenuEl.style.left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8)) + 'px';
+  threadMenuEl.style.top = Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) + 'px';
+}
+
+function openPanel(title) {
+  const body = document.getElementById('infoBody');
+  body.innerHTML = '';
+  body.append(heading2(title));
+  document.getElementById('infoPanel').hidden = false;
+  return body;
+}
+
+function closePanel() { document.getElementById('infoPanel').hidden = true; }
+
+/** Whether [el] is still in the open panel: an answer can arrive after it was closed. */
+function panelHolds(el) { return el.isConnected && !document.getElementById('infoPanel').hidden; }
+
+function panelNote(text, className) {
+  const p = document.createElement('p');
+  p.textContent = text;
+  if (className) p.className = className;
+  return p;
+}
+
+function panelField(label, tag) {
+  const wrap = document.createElement('label');
+  wrap.className = 'panelField';
+  wrap.append(label);
+  const input = document.createElement(tag || 'input');
+  if (!tag) { input.type = 'text'; input.autocomplete = 'off'; }
+  wrap.append(input);
+  return { wrap, input };
+}
+
+/** A button that stays off while its work runs, and an error line under it. */
+function panelButton(label, run, danger) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'panelBtn' + (danger ? ' danger' : '');
+  b.textContent = label;
+  b.addEventListener('click', async () => {
+    b.disabled = true;
+    try { await run(); } finally { b.disabled = false; }
+  });
+  return b;
+}
+
+/**
+ * A list of people to tick. [find] answers a typed query with [{id, name, number}]; whoever is
+ * ticked stays at the top whatever is typed next.
+ */
+function peoplePicker(find, emptyWords) {
+  const chosen = new Map();
+  const wrap = document.createElement('div');
+  const filter = panelField('Find somebody');
+  const list = document.createElement('div');
+  list.className = 'panelList';
+  wrap.append(filter.wrap, list);
+  let asked = 0;
+
+  function row(p) {
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = chosen.has(p.id);
+    box.addEventListener('change', () => { if (box.checked) chosen.set(p.id, p); else chosen.delete(p.id); });
+    const name = document.createElement('span');
+    name.textContent = p.name || p.number;
+    const number = document.createElement('span');
+    number.className = 'who2';
+    number.textContent = p.name ? (p.number || '') : '';
+    label.append(box, name, number);
+    return label;
+  }
+
+  async function show() {
+    const mine = ++asked;
+    const found = await find(filter.input.value.trim());
+    if (mine !== asked) return;
+    list.innerHTML = '';
+    chosen.forEach(p => list.append(row(p)));
+    found.filter(p => !chosen.has(p.id)).slice(0, 200).forEach(p => list.append(row(p)));
+    if (!list.children.length) list.append(panelNote(filter.input.value.trim() ? 'Nobody by that name.' : emptyWords));
+  }
+  let timer = null;
+  filter.input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(show, 150); });
+  show();
+  return { wrap, chosen, focus: () => filter.input.focus() };
+}
+
+/** [people] narrowed by name or number, for a list that is already here. */
+function among(people) {
+  return async q => {
+    const needle = q.toLowerCase();
+    const digits = q.replace(/\D/g, '');
+    return people.filter(p => !q || (p.name || '').toLowerCase().includes(needle) ||
+      (digits && (p.number || '').replace(/\D/g, '').includes(digits)));
+  };
+}
+
+/* ── The open conversation's own buttons ─────────────────────────────────────── */
+
+let about = {};
+
+function hideThreadButtons() {
+  about = {};
+  addContactBtnEl.hidden = true;
+  moreBtnEl.hidden = true;
+}
+
+/** Whether this is a group, and a number that is nobody's yet. Asked once, like /cross. */
+async function loadAbout(id) {
+  moreBtnEl.hidden = activeThreadId !== id;
+  try {
+    const res = await api('/api/threads/' + id + '/about');
+    if (!res.ok) return;
+    const d = await res.json();
+    if (activeThreadId !== id) return;
+    about = d;
+    addContactBtnEl.hidden = !d.newNumber;
+  } catch (e) { /* no button is the right failure here */ }
+}
+
+moreBtnEl.addEventListener('click', e => {
+  e.stopPropagation();
+  const id = activeThreadId;
+  const items = [['Photos and files', () => showMedia(id)]];
+  if (about.group) items.unshift(['Group details', () => showGroup(id)]);
+  const r = moreBtnEl.getBoundingClientRect();
+  showMenu(items, r.right - 160, r.bottom + 4);
+});
+
+addContactBtnEl.addEventListener('click', () => {
+  if (about.newNumber) askNewContact({ name: '', numbers: [about.newNumber], emails: [] });
+});
+
+/* ── Contacts ────────────────────────────────────────────────────────────────── */
+
+function askNewContact(who, saved) {
+  const body = openPanel('Add to contacts');
+  const name = panelField('Name');
+  name.input.value = who.name || '';
+  body.append(name.wrap);
+  who.numbers.concat(who.emails || []).forEach(n => body.append(panelNote(n)));
+  const error = panelNote('', 'panelError');
+  const save = panelButton('Save', async () => {
+    error.textContent = '';
+    if (!name.input.value.trim()) { error.textContent = 'A contact needs a name.'; name.input.focus(); return; }
+    const answer = await postJson('/api/contacts',
+      { name: name.input.value, numbers: who.numbers, emails: who.emails || [] });
+    if (answer.error) { error.textContent = answer.error; return; }
+    statusEl.textContent = 'saved to the phone\u2019s contacts';
+    cards.clear();
+    lastMessagesSig = '';
+    lastThreadsSig = '';
+    if (saved) saved();
+    if (panelHolds(save)) closePanel();
+    const id = activeThreadId;
+    await refresh();
+    // The conversation is named after them now.
+    const now = lastThreads.find(t => t.id === id);
+    if (now && activeThreadId === id) { activeThreadTitle = now.title; paneTitleEl.textContent = now.title; }
+    if (id !== null && activeThreadId === id) loadAbout(id);
+  });
+  name.input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) save.click(); });
+  body.append(error, save);
+  name.input.focus();
+}
+
+/** What the phone read off each card, kept so a redraw of the conversation does not ask again. */
+const cards = new Map();
+
+function drawCard(att) {
+  const box = document.createElement('div');
+  box.className = 'card attachLink';
+  box.textContent = '\u{1F464} ' + (att.label || 'Contact');
+  if (!cards.has(att.card)) {
+    cards.set(att.card, api(att.card).then(res => (res.ok ? res.json() : null)).catch(() => {
+      cards.delete(att.card); // the phone was away; the next draw asks again
+      return null;
+    }));
+  }
+  cards.get(att.card).then(card => {
+    if (!card) {
+      const link = document.createElement('a');
+      link.href = att.url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.textContent = '\u{1F4CE} ' + (att.label || 'Contact');
+      box.replaceChildren(link);
+      return;
+    }
+    const name = document.createElement('div');
+    name.className = 'cardName';
+    name.textContent = '\u{1F464} ' + (card.name || card.numbers[0] || card.emails[0]);
+    box.replaceChildren(name);
+    card.numbers.concat(card.emails).forEach(n => {
+      const line = document.createElement('div');
+      line.className = 'cardLine';
+      line.textContent = n;
+      box.append(line);
+    });
+    if (!card.known) {
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.textContent = 'Add to contacts';
+      add.addEventListener('click', () => askNewContact(card));
+      box.append(add);
+    }
+  });
+  return box;
+}
+
+/* ── Groups ──────────────────────────────────────────────────────────────────── */
+
+async function contactsFor(q) {
+  if (q.length < 2) return [];
+  const res = await api('/api/contacts?q=' + encodeURIComponent(q)).catch(() => null);
+  const found = res && res.ok ? await res.json().catch(() => []) : [];
+  return found.map(c => ({ id: c.address, name: c.name, number: c.address }));
+}
+
+newGroupBtnEl.addEventListener('click', async () => {
+  let people = null;
+  const res = await api('/api/signal/people').catch(() => null);
+  if (res && res.ok) people = (await res.json().catch(() => ({}))).people || [];
+  // Signal is off or not set up: a group is a text message to several people.
+  if (people === null || !people.length) askTextGroup();
+  else askSignalGroup(people);
+});
+
+function askSignalGroup(people) {
+  const body = openPanel('New Signal group');
+  const name = panelField('Group name');
+  const picker = peoplePicker(among(people), 'Nobody to add.');
+  const error = panelNote('', 'panelError');
+  const make = panelButton('Create', async () => {
+    error.textContent = '';
+    const answer = await postJson('/api/signal/group',
+      { name: name.input.value, members: Array.from(picker.chosen.keys()) });
+    if (answer.error) { error.textContent = answer.error; return; }
+    if (panelHolds(make)) closePanel();
+    await loadThreads();
+    await selectThread(answer.threadId, answer.title);
+    // A group nobody has written in yet may not be in the list to say which rail it is on.
+    activeThreadRail = 'signal';
+    updateSendEnabled();
+    bodyEl.focus();
+  });
+  body.append(name.wrap, picker.wrap, error, make, panelButton('Text message group\u2026', async () => askTextGroup()));
+  name.input.focus();
+}
+
+function askTextGroup() {
+  const body = openPanel('New text message group');
+  const picker = peoplePicker(contactsFor, 'Type a name or a number to find somebody.');
+  const error = panelNote('', 'panelError');
+  body.append(picker.wrap, error, panelButton('Next', async () => {
+    const chosen = Array.from(picker.chosen.values());
+    if (chosen.length < 2) { error.textContent = 'A group needs at least two other people.'; return; }
+    closePanel();
+    if (!composeMode) enterComposeMode();
+    // Resolved like one person picked from the list: names in the field, numbers sent to.
+    chosenAddress = chosen.map(p => p.number).join(', ');
+    toFieldEl.value = chosen.map(p => p.name || p.number).join(', ');
+    clearSuggestions();
+    updateSendEnabled();
+    bodyEl.focus();
+  }));
+  picker.focus();
+}
+
+async function showGroup(id) {
+  const body = openPanel('Group details');
+  const waiting = panelNote('Asking the phone\u2026');
+  body.append(waiting);
+  let g;
+  try {
+    g = await (await api('/api/threads/' + id + '/group')).json();
+  } catch (e) {
+    g = { error: 'The phone did not answer.' };
+  }
+  if (!panelHolds(waiting)) return;
+  waiting.remove();
+  if (g.error) { body.append(panelNote(g.error)); return; }
+
+  const error = panelNote('', 'panelError');
+  /** One change, then the group again as it now stands. */
+  async function change(fields) {
+    error.textContent = '';
+    const answer = await postJson('/api/threads/' + id + '/group', fields);
+    if (answer.error) { error.textContent = answer.error; return false; }
+    lastThreadsSig = '';
+    await loadThreads();
+    return true;
+  }
+
+  if (g.canRename) {
+    const name = panelField('Group name');
+    name.input.value = g.title;
+    body.append(name.wrap, panelButton('Rename', async () => {
+      const title = name.input.value.trim();
+      if (title === g.title || !(await change({ action: 'rename', title }))) return;
+      if (activeThreadId === id) { activeThreadTitle = title; paneTitleEl.textContent = title; }
+      if (panelHolds(error)) showGroup(id);
+    }));
+  } else {
+    body.append(panelNote(g.title));
+  }
+  if (g.description) body.append(panelNote(g.description));
+  if (g.ended) body.append(panelNote('This group has ended.'));
+
+  body.append(panelNote(g.members.length + (g.members.length === 1 ? ' member' : ' members')));
+  const list = document.createElement('div');
+  list.className = 'panelList';
+  function member(name, note) {
+    const row = document.createElement('div');
+    row.className = 'member';
+    const n = document.createElement('span');
+    n.textContent = name;
+    const w = document.createElement('span');
+    w.className = 'who2';
+    w.textContent = note;
+    row.append(n, w);
+    list.append(row);
+  }
+  g.members.forEach(m => member(m.self ? 'You' : m.name, m.admin ? 'Admin' : ''));
+  g.invited.forEach(name => member(name, 'Invited'));
+  body.append(list, error);
+
+  if (g.canAdd && g.people.length) {
+    const add = panelButton('Add people\u2026', async () => {
+      const picker = peoplePicker(among(g.people), 'Nobody to add.');
+      add.replaceWith(picker.wrap, panelButton('Add to the group', async () => {
+        if (!picker.chosen.size) { error.textContent = 'Nobody was chosen.'; return; }
+        if (await change({ action: 'add', members: Array.from(picker.chosen.keys()) }) && panelHolds(error)) showGroup(id);
+      }));
+      picker.focus();
+    });
+    body.append(add);
+  }
+  if (g.inside && !g.ended) {
+    const leave = panelButton('Leave group', async () => {
+      const go = async newAdmin => {
+        if (await change({ action: 'leave', newAdmin: newAdmin || '' }) && panelHolds(error)) closePanel();
+      };
+      if (!g.mustChooseAdmin) {
+        if (confirm('Leave this group? You will no longer be able to send or receive messages in it.')) await go();
+        return;
+      }
+      // The last admin names the next one, or nobody could change the group again.
+      const next = panelField('Choose a new admin before you leave', 'select');
+      g.members.filter(m => !m.self).forEach(m => next.input.append(new Option(m.name, m.id)));
+      leave.replaceWith(next.wrap, panelButton('Leave group', () => go(next.input.value), true));
+    }, true);
+    body.append(leave);
+  }
+}
+
+/* ── Polls ───────────────────────────────────────────────────────────────────── */
+
+function askNewPoll() {
+  const id = activeThreadId;
+  const body = openPanel('New poll');
+  const question = panelField('Question');
+  const options = panelField('Options, one to a line (2 to 10)', 'textarea');
+  options.input.rows = 5;
+  const check = document.createElement('label');
+  check.className = 'panelCheck';
+  const multiple = document.createElement('input');
+  multiple.type = 'checkbox';
+  check.append(multiple, 'Allow more than one answer');
+  const error = panelNote('', 'panelError');
+  const send = panelButton('Send', async () => {
+    error.textContent = '';
+    const answer = await postJson('/api/threads/' + id + '/poll', {
+      question: question.input.value.trim(),
+      multiple: multiple.checked,
+      options: options.input.value.split('\n').map(o => o.trim()).filter(o => o)
+    });
+    if (answer.error) { error.textContent = answer.error; return; }
+    if (panelHolds(send)) closePanel();
+    await loadMessages();
+    await loadThreads();
+  });
+  body.append(question.wrap, options.wrap, check, error, send);
+  question.input.focus();
+}
+
+function drawPoll(m) {
+  const p = m.poll;
+  const box = document.createElement('div');
+  box.className = 'poll';
+  const kind = document.createElement('div');
+  kind.className = 'pollKind';
+  kind.textContent = p.ended ? 'Poll \u00b7 Final results'
+    : p.multiple ? 'Poll \u00b7 Select one or more' : 'Poll \u00b7 Select one';
+  const question = document.createElement('div');
+  question.className = 'pollQuestion';
+  question.textContent = p.question;
+  box.append(kind, question);
+
+  const buttons = [];
+  async function tell(path, fields) {
+    buttons.forEach(b => { b.disabled = true; });
+    const answer = await postJson(path, Object.assign({ messageId: m.signalId }, fields));
+    if (answer.error) statusEl.textContent = answer.error; else clearSendFailure();
+    // Nothing is drawn before the phone has it, as with a reaction.
+    lastMessagesSig = '';
+    await loadMessages();
+  }
+
+  const most = Math.max(1, p.options.reduce((sum, o) => sum + o.votes, 0));
+  p.options.forEach((o, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pollOption' + (o.mine ? ' mine' : '');
+    b.disabled = p.ended;
+    b.setAttribute('aria-pressed', String(o.mine));
+    b.style.setProperty('--share', Math.round(100 * o.votes / most) + '%');
+    const count = document.createElement('span');
+    count.className = 'count';
+    count.textContent = (o.mine ? '\u2713 ' : '') + o.votes;
+    b.append(o.text, count);
+    b.addEventListener('click', () => tell('/api/signal/vote', { option: i }));
+    buttons.push(b);
+    box.append(b);
+  });
+  if (p.canEnd) {
+    const end = document.createElement('button');
+    end.type = 'button';
+    end.className = 'pollEnd';
+    end.textContent = 'End poll';
+    end.addEventListener('click', () => {
+      if (confirm('End poll? Members of this chat will no longer be able to vote in this poll.')) {
+        tell('/api/signal/end-poll', {});
+      }
+    });
+    buttons.push(end);
+    box.append(end);
+  }
+  return box;
+}
+
+/* ── Photos and files ────────────────────────────────────────────────────────── */
+
+async function showMedia(id) {
+  const body = openPanel('Photos and files');
+  const wait = panelNote('Asking the phone\u2026');
+  body.append(wait);
+  let items = null;
+  try {
+    const res = await api('/api/threads/' + id + '/media');
+    if (res.ok) items = (await res.json()).items;
+  } catch (e) { /* said below */ }
+  if (!panelHolds(wait)) return;
+  wait.remove();
+  if (!items) { body.append(panelNote('The phone did not answer.')); return; }
+  if (!items.length) { body.append(panelNote('Nothing has been sent here yet.')); return; }
+
+  const all = document.createElement('div');
+  all.className = 'mediaPanel';
+  const grid = document.createElement('div');
+  grid.className = 'mediaGrid';
+  const files = document.createElement('div');
+  items.forEach(att => {
+    const when = formatTime(att.date);
+    if (att.isImage) {
+      const img = document.createElement('img');
+      // Lazy is safe here, unlike in a bubble: the tile has its size before the picture comes.
+      img.loading = 'lazy';
+      img.alt = att.label || 'Picture';
+      img.title = when;
+      img.src = att.url;
+      img.addEventListener('click', () => openLightbox(img.src, img.alt));
+      grid.append(img);
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = att.url;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    if (att.isVideo) {
+      link.textContent = '\u25b6 Video \u00b7 ' + when;
+      grid.append(link);
+      return;
+    }
+    link.textContent = att.isVoice ? '\u{1F399} Voice message' : (att.isAudio ? '\u{1F3B5} ' : '\u{1F4CE} ') + (att.label || att.type);
+    const row = document.createElement('div');
+    row.className = 'mediaFile';
+    const date = document.createElement('span');
+    date.textContent = when;
+    row.append(link, date);
+    files.append(row);
+  });
+  all.append(grid, files);
+  body.append(all);
+}
+
+/* ── Voice messages ────────────────────────────────────────────────────────────
+ * Recorded here, sent to the phone as plain sound (a WAV), and made there into what its own
+ * recorder makes: browsers record in formats of their own that other phones cannot play. */
+
+const VOICE_MAX_SECONDS = 300;
+let recording = null; // { threadId, recorder, stream, chunks, started, timer, sending }
+
+function recordProblem(e) {
+  if (!window.isSecureContext) return 'recording needs the https address of this page';
+  if (e && e.name === 'NotAllowedError') return 'this browser was not allowed to use the microphone';
+  if (e && e.name === 'NotFoundError') return 'this computer has no microphone';
+  return 'this browser cannot record here';
+}
+
+micEl.addEventListener('click', async () => {
+  if (recording || activeThreadId === null) return;
+  const mine = { threadId: activeThreadId, chunks: [] };
+  recording = mine;
+  updateSendEnabled();
+  try {
+    mine.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    // The question can be answered after another conversation was opened.
+    if (recording !== mine) { mine.stream.getTracks().forEach(t => t.stop()); return; }
+    mine.recorder = new MediaRecorder(mine.stream);
+  } catch (e) {
+    if (mine.stream) mine.stream.getTracks().forEach(t => t.stop());
+    if (recording === mine) { recording = null; updateSendEnabled(); }
+    statusEl.textContent = recordProblem(e);
+    return;
+  }
+  mine.recorder.addEventListener('dataavailable', e => { if (e.data.size) mine.chunks.push(e.data); });
+  mine.recorder.start(1000);
+  mine.started = Date.now();
+  const tick = () => {
+    const s = Math.floor((Date.now() - mine.started) / 1000);
+    recordTimeEl.textContent = '\u25cf Recording ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    if (s >= VOICE_MAX_SECONDS && mine.recorder.state === 'recording') {
+      mine.recorder.stop();
+      clearInterval(mine.timer);
+      recordTimeEl.textContent = 'Five minutes is the longest a voice message can be. Send it, or cancel.';
+    }
+  };
+  mine.timer = setInterval(tick, 500);
+  tick();
+  recordSendEl.disabled = false;
+  recordRowEl.hidden = false;
+});
+
+/** Lets go of the microphone and the recording, whatever state it is in. */
+function cancelRecording() {
+  if (!recording) return;
+  const old = recording;
+  recording = null;
+  clearInterval(old.timer);
+  if (old.recorder && old.recorder.state !== 'inactive') old.recorder.stop();
+  if (old.stream) old.stream.getTracks().forEach(t => t.stop());
+  recordRowEl.hidden = true;
+  updateSendEnabled();
+}
+
+recordCancelEl.addEventListener('click', cancelRecording);
+
+recordSendEl.addEventListener('click', async () => {
+  const mine = recording;
+  if (!mine || !mine.recorder) return;
+  recordSendEl.disabled = true;
+  clearInterval(mine.timer);
+  if (mine.recorder.state !== 'inactive') {
+    await new Promise(done => { mine.recorder.addEventListener('stop', done, { once: true }); mine.recorder.stop(); });
+  }
+  mine.stream.getTracks().forEach(t => t.stop());
+  if (recording !== mine) return;
+  recordTimeEl.textContent = 'Sending\u2026';
+
+  let wav;
+  try {
+    // A text message carries telephone sound; Signal has room for better.
+    wav = await wavOf(new Blob(mine.chunks), activeThreadRail === 'signal' ? 24000 : 8000);
+  } catch (e) {
+    statusEl.textContent = 'this browser could not read its own recording';
+    if (recording === mine) cancelRecording();
+    return;
+  }
+  if (recording !== mine) return;
+  if (!wav) { statusEl.textContent = 'that was too short to send'; cancelRecording(); return; }
+
+  const send = () => {
+    const form = new FormData();
+    const fields = Object.assign({ body: '', voice: '1' }, replyFields(mine.threadId));
+    Object.keys(fields).forEach(key => form.append(key + 'B64', toBase64Utf8(fields[key])));
+    form.append('attachment0', wav, 'voice.wav');
+    return api('/api/threads/' + mine.threadId + '/send', { method: 'POST', body: form });
+  };
+  try {
+    let res = await send();
+    const refused = res.status === 409;
+    if (refused && await acceptedChangedSafetyNumber(res)) res = await send();
+    if (res.ok) {
+      clearSendFailure();
+      if (replyTo && replyTo.threadId === mine.threadId) clearReply();
+      if (recording === mine) cancelRecording();
+      await loadMessages();
+      await loadThreads();
+      return;
+    }
+    if (!res.bodyUsed) await reportSendFailure(res);
+  } catch (e) {
+    statusEl.textContent = 'the phone did not answer';
+  }
+  // Kept, so what was said can be sent again.
+  if (recording === mine) { recordTimeEl.textContent = 'Not sent.'; recordSendEl.disabled = false; }
+});
+
+/** A recording as one channel of 16-bit sound at [rate], or null when there is next to nothing. */
+async function wavOf(blob, rate) {
+  const Context = window.AudioContext || window.webkitAudioContext;
+  const context = new Context();
+  let sound;
+  try {
+    sound = await context.decodeAudioData(await blob.arrayBuffer());
+  } finally {
+    context.close();
+  }
+  if (sound.duration < 0.5) return null;
+  const length = Math.ceil(Math.min(sound.duration, VOICE_MAX_SECONDS) * rate);
+  const offline = new OfflineAudioContext(1, length, rate);
+  const source = offline.createBufferSource();
+  source.buffer = sound;
+  source.connect(offline.destination);
+  source.start();
+  const samples = (await offline.startRendering()).getChannelData(0);
+
+  const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  const words = (at, text) => { for (let i = 0; i < text.length; i++) view.setUint8(at + i, text.charCodeAt(i)); };
+  words(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true); words(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  words(36, 'data'); view.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, samples[i])) * 32767, true);
+  }
+  return new Blob([view], { type: 'audio/wav' });
+}
+
+/* ── Notifications ─────────────────────────────────────────────────────────────
+ * The computer's own, for a message that arrives while this page is not the window being
+ * used. Off until switched on in the settings here, because they show what was written. */
+
+function notifyOn() {
+  return 'Notification' in window && Notification.permission === 'granted' &&
+    localStorage.getItem('notify') === '1';
+}
+
+async function setNotify(on, box) {
+  if (!on) { localStorage.removeItem('notify'); return; }
+  const answer = 'Notification' in window ? await Notification.requestPermission().catch(() => 'denied') : 'missing';
+  if (answer === 'granted') { localStorage.setItem('notify', '1'); return; }
+  box.checked = false;
+  statusEl.textContent = answer === 'missing' ? 'this browser has no notifications'
+    : 'this browser does not allow notifications from this page';
+}
+
+/** Each conversation's newest date when the list last came, and the notes still showing. */
+let seenDates = null;
+const notes = new Map();
+
+function notifyNew(threads) {
+  const before = seenDates;
+  seenDates = new Map(threads.map(t => [t.id, t.date]));
+  // Read here or on the phone: the note has nothing left to say.
+  notes.forEach((note, id) => {
+    const t = threads.find(x => x.id === id);
+    if (!t || !t.unread) { note.close(); notes.delete(id); }
+  });
+  if (!before || !notifyOn() || (!document.hidden && document.hasFocus())) return;
+  const newest = Math.max(0, ...before.values());
+  threads
+    .filter(t => t.unread && !t.muted && t.date > (before.has(t.id) ? before.get(t.id) : newest))
+    .slice(0, 5)
+    .forEach(t => {
+      try {
+        const note = new Notification(t.title || 'New message', {
+          body: t.snippet || '', tag: 'thread-' + t.id, renotify: true, icon: '/icon.png'
+        });
+        notes.set(t.id, note);
+        note.addEventListener('click', () => {
+          window.focus();
+          note.close();
+          if (showingArchived) archiveBtn.click();
+          selectThread(t.id, t.title);
+        });
+      } catch (e) { /* some browsers only allow these from a service worker */ }
+    });
+}
 
 let socketLive = false;
 
@@ -2934,11 +3761,17 @@ async function refresh() {
   lastRefreshAt = Date.now();
   try {
     await loadThreads();
+    // The archive is on screen, so the list above was not the one new messages arrive in.
+    if (showingArchived) {
+      const { data: inbox } = await getPolled('/api/threads');
+      if (inbox) { showUnreadInTitle(inbox); notifyNew(inbox); }
+    }
     await loadMessages();
     // If a new message landed in the thread we're already looking at, clear it on
     // the phone too — but only when there's actually something unread, so we're not
-    // firing a write + notification update every poll tick.
-    if (activeThreadId !== null) {
+    // firing a write + notification update every poll tick. Not while the tab is hidden:
+    // nobody has seen it, and the count in the tab is there to say so.
+    if (activeThreadId !== null && !document.hidden) {
       const open = lastThreads.find(t => t.id === activeThreadId);
       if (open && open.unread) {
         await markThreadRead(activeThreadId);

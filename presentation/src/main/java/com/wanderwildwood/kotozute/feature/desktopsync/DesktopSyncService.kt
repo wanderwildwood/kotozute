@@ -508,6 +508,7 @@ class DesktopSyncService : Service() {
     @Inject lateinit var syncMessages: com.wanderwildwood.kotozute.interactor.SyncMessages
     @Inject lateinit var scheduledMessageRepository: com.wanderwildwood.kotozute.repository.ScheduledMessageRepository
     @Inject lateinit var updateScheduledMessageAlarms: com.wanderwildwood.kotozute.interactor.UpdateScheduledMessageAlarms
+    @Inject lateinit var syncRepository: com.wanderwildwood.kotozute.repository.SyncRepository
     @Inject lateinit var signalRepository: com.wanderwildwood.kotozute.repository.SignalRepository
 
     private val disposables = CompositeDisposable()
@@ -583,6 +584,7 @@ class DesktopSyncService : Service() {
             syncMessages = syncMessages,
             scheduledMessageRepository = scheduledMessageRepository,
             updateScheduledMessageAlarms = updateScheduledMessageAlarms,
+            syncContacts = { syncRepository.syncContacts() },
         )
 
         // Timeout 0 = no socket read timeout. A push WebSocket sits idle by design,

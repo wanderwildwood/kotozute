@@ -433,6 +433,10 @@
     <string name="settings_syncing_count">Syncing… %1$d of %2$d</string>
 
     <string name="settings_desktop_sync_title">Desktop Sync</string>
+    <!-- The phone's question when somebody presses "Add to contacts" in Desktop Sync on a computer -->
+    <string name="desktop_sync_contacts_ask">A computer wants to add a contact. Tap to allow it.</string>
+    <!-- Name of the notification channel for that question, in Android's own settings -->
+    <string name="desktop_sync_contacts_channel">Desktop Sync: adding contacts</string>
     <string name="desktop_sync_notification_title">Desktop Sync running</string>
     <string name="desktop_sync_notification_listening">Listening on %1$s</string>
     <string name="desktop_sync_notification_waiting">Waiting for a network…</string>

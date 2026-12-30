@@ -219,6 +219,61 @@
     border: 1px solid var(--ink); border-radius: 6px;
   }
   #infoCard h2 { margin: 0 0 12px; font-size: 16px; }
+  #infoCard:has(.mediaPanel) { width: 760px; max-width: 760px; }
+  /* What the panels that ask for something are made of. */
+  .panelField { display: block; margin-top: 12px; font-size: 12px; color: var(--muted); }
+  .panelField input, .panelField textarea, .panelField select {
+    display: block; width: 100%; margin-top: 4px; padding: 7px 10px;
+    font: inherit; font-size: 14px; background: var(--paper); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 4px;
+  }
+  .panelCheck { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; }
+  .panelCheck input { margin: 0; }
+  .panelBtn { margin: 14px 8px 0 0; padding: 6px 14px; font-size: 13px; border-width: 1px; border-radius: 4px; }
+  .panelBtn.danger { color: #a00; border-color: #a00; }
+  .panelBtn.danger:hover:not(:disabled) { background: #a00; color: #fff; }
+  .panelList { max-height: 240px; margin-top: 8px; overflow-y: auto; }
+  .panelList label, .panelList .member {
+    display: flex; align-items: center; gap: 10px; padding: 7px 4px;
+    font-size: 13px; border-bottom: 1px solid var(--line); cursor: pointer;
+  }
+  .panelList .member { cursor: default; }
+  .panelList input { margin: 0; flex: 0 0 auto; }
+  .panelList .who2 { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .panelError { font-weight: 700; }
+  /* A contact card in a bubble. */
+  .msg .bubble .card.attachLink { display: block; text-decoration: none; cursor: default; }
+  .card .cardName { font-weight: 700; }
+  .card .cardLine { font-size: 13px; color: var(--muted); }
+  .card button { margin-top: 6px; padding: 4px 10px; font-size: 12px; border-width: 1px; border-radius: 4px; }
+  /* A poll in a bubble. The bar behind an answer is its share of the votes. */
+  .poll { min-width: 240px; }
+  .poll .pollKind { font-size: 11px; color: var(--muted); }
+  .poll .pollQuestion { margin: 2px 0 6px; font-weight: 700; }
+  .poll .pollOption {
+    display: flex; gap: 8px; align-items: baseline; width: 100%; margin-top: 5px; padding: 6px 10px;
+    font-size: 14px; font-weight: 400; text-align: left; border: 1px solid var(--line); border-radius: 6px;
+    background: linear-gradient(to right, var(--active) var(--share, 0%), transparent var(--share, 0%));
+  }
+  .poll .pollOption:hover:not(:disabled) {
+    color: var(--ink); border-color: var(--ink);
+    background: linear-gradient(to right, var(--active) var(--share, 0%), transparent var(--share, 0%));
+  }
+  .poll .pollOption:disabled { opacity: 1; }
+  .poll .pollOption.mine { border-color: var(--ink); font-weight: 700; }
+  .poll .pollOption .count { margin-left: auto; font-size: 12px; }
+  .poll .pollEnd { margin-top: 8px; padding: 4px 10px; font-size: 12px; border-width: 1px; border-radius: 4px; }
+  /* Every picture and file of a conversation. */
+  .mediaPanel { max-height: 66vh; overflow-y: auto; }
+  .mediaGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 4px; }
+  .mediaGrid img, .mediaGrid a {
+    display: flex; width: 100%; height: 120px; object-fit: cover; background: var(--active);
+    align-items: center; justify-content: center; color: var(--ink); font-size: 13px; text-decoration: none;
+  }
+  .mediaGrid img { cursor: zoom-in; }
+  .mediaFile { display: flex; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .mediaFile a { color: var(--ink); overflow-wrap: anywhere; }
+  .mediaFile span { margin-left: auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
   #infoCard p { margin: 12px 0 0; font-size: 13px; line-height: 1.5; }
   #infoCard p.changed { font-weight: 700; }
   .safetyNumber {
@@ -340,6 +395,14 @@
     border: 0; border-radius: 3px; cursor: pointer; white-space: nowrap;
   }
   #crossBtn:hover { opacity: .8; }
+  .headBtn {
+    padding: 3px 9px; font-size: 11px; font-weight: 700; white-space: nowrap;
+    border: 1px solid var(--ink); border-radius: 3px;
+  }
+  /* Whichever comes first takes the slack, so they sit together at the far end. */
+  #paneTitle { margin-right: auto; }
+  #paneHeader:has(#toWrap:not([hidden])) #paneTitle { margin-right: 0; }
+  #crossBtn { margin-left: 0; }
   .thread .rail { background: var(--ink); color: var(--paper); font-size: 10px; font-weight: 700;
     padding: 1px 6px; border-radius: 3px; white-space: nowrap; }
   .thread .when { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
@@ -449,6 +512,10 @@
   /* A display rule of its own beats the [hidden] attribute, so hiding it has to be said
      explicitly. Two other panels on this page have been caught by exactly this. */
   #laterRow[hidden] { display: none; }
+  #recordRow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 14px; }
+  #recordRow[hidden] { display: none; }
+  #recordTime { flex: 1 1 auto; }
+  #recordRow button, #laterRow button { padding: 6px 14px; font-size: 13px; }
   #laterRow input {
     font: inherit; padding: 4px 6px; border: 1px solid var(--line);
     background: var(--paper); color: var(--ink); border-radius: 4px;
@@ -508,7 +575,8 @@
      regional-indicator flags, mainly -- simply falls through to the browser's own set. */
   @font-face {
     font-family: "Kompakt Emoji";
-    src: url("/emoji-font") format("truetype");
+    /* The number is there so a browser that kept the font from before asks again. */
+    src: url("/emoji-font?2") format("truetype");
     font-display: swap;
     unicode-range: U+203C-203E, U+2049, U+20E3, U+2122, U+2139, U+2194-21AA,
       U+231A-231B, U+2328, U+23CF-23FA, U+24C2, U+25AA-25FE, U+2600-27EF,
@@ -538,7 +606,7 @@
   }
   #emojiGrid button:hover { background: var(--line); color: inherit; }
   /* Square like the attach button, so the two read as a pair. */
-  #emojiBtn { flex: 0 0 auto; padding: 11px 0; width: 44px; font-size: 18px; line-height: 1; }
+  #emojiBtn, #mic { flex: 0 0 auto; padding: 11px 0; width: 44px; font-size: 18px; line-height: 1; }
 
   /* The composer is a column now: the attachment strip sits above the row that
      holds the box and the buttons, so a queued picture pushes the text up rather
@@ -694,6 +762,10 @@
              end rather than crowding it. Only for a one-to-one thread, because a Signal
              group and an MMS group are different groups rather than two views of one. -->
         <button type="button" id="crossBtn" hidden></button>
+        <button type="button" id="newGroupBtn" class="headBtn" hidden>New group</button>
+        <!-- Only for a number that is nobody's yet; it saves to the phone's own contacts. -->
+        <button type="button" id="addContactBtn" class="headBtn" hidden>Add to contacts</button>
+        <button type="button" id="moreBtn" class="headBtn" title="More" aria-label="More" hidden>&#8943;</button>
       </div>
       <!-- Find within the open conversation: the browser's answer to the phone's "Find in
            conversation". A count and two arrows, because a search that says a conversation
@@ -725,8 +797,15 @@
                   aria-label="Attach a picture, video or contact" disabled>+</button>
           <button type="button" id="emojiBtn" title="Emoji" aria-label="Emoji" disabled>&#x1F642;</button>
           <textarea id="body" rows="1" placeholder="Write a message…" autocomplete="off" disabled></textarea>
+          <button type="button" id="mic" title="Record a voice message" aria-label="Record a voice message" disabled>&#x1F399;</button>
           <button type="button" id="later" title="Send later" aria-label="Send later" disabled>&#x1F553;</button>
           <button type="submit" id="send" disabled>Send</button>
+        </div>
+        <!-- While the computer's microphone is listening, and until the recording has gone. -->
+        <div id="recordRow" hidden>
+          <span id="recordTime" role="status"></span>
+          <button type="button" id="recordSend">Send</button>
+          <button type="button" id="recordCancel">Cancel</button>
         </div>
         <!-- Shown only once "Send later" is pressed. A row rather than a dialog: the time is
              the only thing being chosen, and the message it belongs to should stay visible

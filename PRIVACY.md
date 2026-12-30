@@ -50,6 +50,7 @@ From the app's manifests (`presentation/src/main/AndroidManifest.xml` and `data/
 
 - `READ_SMS`, `RECEIVE_SMS`, `SEND_SMS`, `RECEIVE_MMS`: receiving, reading and sending texts and picture messages as the default SMS app.
 - `READ_CONTACTS`: names and numbers for conversations, and, only if you agree to "Find contacts on Signal", the numbers that are sent to Signal as described below.
+- `WRITE_CONTACTS`: adding somebody to the phone's contacts from Desktop Sync. The phone asks the first time you press Save there, and never otherwise.
 - `READ_PHONE_STATE`: to know which SIMs the phone has, so a text goes out on the one you choose.
 - `CALL_PHONE`: the call button in a text conversation places a call.
 - `RECORD_AUDIO`: voice messages and Signal voice calls. `MODIFY_AUDIO_SETTINGS` and `BLUETOOTH`: routing a call's sound to the earpiece, speaker, wired or Bluetooth headset.

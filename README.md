@@ -39,7 +39,12 @@ An HTTP + WebSocket server runs *inside the app on the phone* and serves its own
 - Conversation list with instant search
 - Full thread history, paging back through long conversations
 - Send replies, and start new conversations with contact autocomplete (by name or number)
-- Pictures and video display inline and play in place, on both rails
+- Pictures and video display inline and play in place, on both rails, and every photo and file of a conversation in one panel
+- Start a group, on Signal or as a text; for a Signal group, see who is in it, rename it, add people or leave
+- Save a new number, or a contact card somebody sent, to the phone's contacts
+- Record a voice message with the computer's microphone
+- Edit a Signal message you sent; start a Signal poll, vote in one and end your own
+- The unread count in the tab, and the computer's own notifications if you switch them on
 - Right-click a conversation for archive, pin, mute, mark unread, block or delete; right-click a message to copy, forward, delete it, or put an emoji on it
 - An archive shelf and a blocked list, so nothing filed away is out of reach
 - Cross between someone's SMS and Signal threads from a badge in the thread header
@@ -72,7 +77,7 @@ Any VPN that gives the phone its own address works: [Tailscale](https://tailscal
 
 Turn the switch off and it also accepts connections from private networks (your LAN, link-local and unique-local IPv6, Tailscale's range), never from a public address, which is worth knowing about for one case: **a VPN does not start by itself after a reboot** on MuditaOS, which has no always-on VPN toggle. Until you open the VPN app, a restricted relay refuses everyone — Settings says so plainly when that happens.
 
-With VPN only off there is no VPN doing the encrypting, so on plain HTTP another device on the same network that can watch its traffic could read what passes, a paired browser's token included. Turn it off only on a network you trust, or switch on **Use HTTPS** in the same settings. That is off by default: the phone makes its own certificate, so the browser shows a security warning you have to accept, and an already-paired browser needs the link again. It is also what a browser asks for before it will let the page use the microphone.
+With VPN only off there is no VPN doing the encrypting, so on plain HTTP another device on the same network that can watch its traffic could read what passes, a paired browser's token included. Turn it off only on a network you trust, or switch on **Use HTTPS** in the same settings. That is off by default: the phone makes its own certificate, so the browser shows a security warning you have to accept, and an already-paired browser needs the link again. It is also what a browser asks for before it will let the page use the microphone or show notifications.
 
 The restriction is enforced per request rather than by binding only the VPN address, deliberately: binding it would mean the server cannot start at all while the VPN is down, so a reboot could leave the relay dead. This way the socket always binds and simply turns everyone else away.
 

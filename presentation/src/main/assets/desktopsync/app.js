@@ -1887,7 +1887,9 @@ async function openSettings() {
   settingsPanelEl.append(theme, size);
 
   settingsPanelEl.append(settingRow('Notifications',
-    'Who wrote and what, while this page is in the background', notifyOn(), setNotify));
+    window.isSecureContext ? 'Who wrote and what, while this page is in the background'
+      : 'Browsers allow these only on an https page. On the phone: ' + HTTPS_SWITCH,
+    notifyOn(), setNotify));
 
   settingsPanelEl.append(actionRow('Launcher',
     'Keep this as an app on this computer',
@@ -3551,7 +3553,7 @@ const VOICE_MAX_SECONDS = 300;
 let recording = null; // { threadId, recorder, stream, chunks, started, timer, sending }
 
 function recordProblem(e) {
-  if (!window.isSecureContext) return 'recording needs the https address of this page';
+  if (!window.isSecureContext) return 'recording needs ' + HTTPS_SWITCH + ' on the phone';
   if (e && e.name === 'NotAllowedError') return 'this browser was not allowed to use the microphone';
   if (e && e.name === 'NotFoundError') return 'this computer has no microphone';
   return 'this browser cannot record here';
@@ -3692,6 +3694,9 @@ async function wavOf(blob, rate) {
  * The computer's own, for a message that arrives while this page is not the window being
  * used. Off until switched on in the settings here, because they show what was written. */
 
+/** Where the phone's own switch is, for what a browser does only on an https page. */
+const HTTPS_SWITCH = 'Settings, Desktop Sync, Use HTTPS';
+
 function notifyOn() {
   return 'Notification' in window && Notification.permission === 'granted' &&
     localStorage.getItem('notify') === '1';
@@ -3702,7 +3707,8 @@ async function setNotify(on, box) {
   const answer = 'Notification' in window ? await Notification.requestPermission().catch(() => 'denied') : 'missing';
   if (answer === 'granted') { localStorage.setItem('notify', '1'); return; }
   box.checked = false;
-  statusEl.textContent = answer === 'missing' ? 'this browser has no notifications'
+  statusEl.textContent = !window.isSecureContext ? 'notifications need ' + HTTPS_SWITCH + ' on the phone'
+    : answer === 'missing' ? 'this browser has no notifications'
     : 'this browser does not allow notifications from this page';
 }
 

@@ -2999,11 +2999,10 @@ class DesktopSyncServer(
             )
         }
         if (!newContacts.allowed()) {
-            val asked = newContacts.askOnPhone()
-            return jsonResponse(Response.Status.CONFLICT, JSONObject().put("waiting", asked).put(
+            newContacts.askOnPhone()
+            return jsonResponse(Response.Status.CONFLICT, JSONObject().put(
                 "error",
-                if (asked) "The phone is asking whether this may add contacts. Answer its notification, then press Save again."
-                else "The phone does not let Messaging add contacts yet. Allow Contacts for Messaging in the phone's settings, then press Save again."
+                "The phone has to allow this once. Open Messaging on the phone, choose Allow if it asks, then press Save again."
             ))
         }
         return runCatching { newContacts.save(contact) }.fold(

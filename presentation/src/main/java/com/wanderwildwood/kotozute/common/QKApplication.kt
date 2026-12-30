@@ -18,6 +18,7 @@
  */
 package com.wanderwildwood.kotozute.common
 
+import com.wanderwildwood.kotozute.feature.desktopsync.ContactsQuestion
 import com.wanderwildwood.kotozute.feature.signal.SignalStreamService
 import com.wanderwildwood.kotozute.signalstore.SignalForeground
 import com.wanderwildwood.kotozute.worker.SignalSyncWorker
@@ -621,8 +622,9 @@ class QKApplication : Application(), HasActivityInjector, HasBroadcastReceiverIn
             }
 
             override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
-            override fun onActivityResumed(activity: Activity) = Unit
-            override fun onActivityPaused(activity: Activity) = Unit
+            // A browser's question about adding contacts waits for a screen to be asked on.
+            override fun onActivityResumed(activity: Activity) = ContactsQuestion.resumed(activity)
+            override fun onActivityPaused(activity: Activity) = ContactsQuestion.paused(activity)
             override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit
         })

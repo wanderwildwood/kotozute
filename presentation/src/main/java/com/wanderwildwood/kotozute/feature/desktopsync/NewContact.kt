@@ -12,6 +12,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Email
 import android.provider.ContactsContract.CommonDataKinds.Phone
@@ -22,8 +24,10 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.wanderwildwood.kotozute.R
+import com.wanderwildwood.kotozute.feature.lock.UnlockActivity
 import ezvcard.Ezvcard
 import timber.log.Timber
+import java.lang.ref.WeakReference
 
 /** An address book on the phone: an account's, or the phone's own when both are null. */
 internal data class ContactBook(val name: String?, val type: String?)
@@ -154,12 +158,14 @@ internal class NewContactStore(private val context: Context) {
     }
 
     /**
-     * Puts the question on the phone, since only its own screen can answer it. False when this
-     * app may not show notifications, so the page can say to allow it in the phone's settings.
+     * Puts the question on the phone, since only its own screen can answer it: at once when
+     * Messaging is open there, and otherwise when it is next opened ([ContactsQuestion]). A
+     * notification leads there too, but MuditaOS has no list of them to tap one in.
      */
-    fun askOnPhone(): Boolean {
+    fun askOnPhone() {
+        ContactsQuestion.ask()
         val manager = NotificationManagerCompat.from(context)
-        if (!manager.areNotificationsEnabled()) return false
+        if (!manager.areNotificationsEnabled()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(
@@ -174,7 +180,7 @@ internal class NewContactStore(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val words = context.getString(R.string.desktop_sync_contacts_ask)
-        return runCatching {
+        runCatching {
             manager.notify(
                 NOTIFICATION_ID,
                 NotificationCompat.Builder(context, CHANNEL_ID)
@@ -186,7 +192,7 @@ internal class NewContactStore(private val context: Context) {
                     .setAutoCancel(true)
                     .build()
             )
-        }.onFailure { Timber.w(it, "Desktop Sync: could not ask about contacts") }.isSuccess
+        }.onFailure { Timber.w(it, "Desktop Sync: could not ask about contacts") }
     }
 
     companion object {
@@ -195,9 +201,39 @@ internal class NewContactStore(private val context: Context) {
     }
 }
 
+/** Whether a browser's question about contacts still waits for one of this app's screens. */
+internal object ContactsQuestion {
+    private val main = Handler(Looper.getMainLooper())
+    private var waiting = false
+    private var shown: WeakReference<Activity>? = null
+
+    fun ask() = main.post {
+        waiting = true
+        shown?.get()?.let(::put)
+    }
+
+    /** From the app's own watch on its activities, on the main thread. */
+    fun resumed(activity: Activity) {
+        shown = WeakReference(activity)
+        put(activity)
+    }
+
+    fun paused(activity: Activity) {
+        if (shown?.get() === activity) shown = null
+    }
+
+    private fun put(on: Activity) {
+        // Not over the app's lock: whoever holds the phone has yet to show it is theirs.
+        if (!waiting || on is AllowContactsActivity || on is UnlockActivity) return
+        waiting = false
+        if (!NewContactStore(on).allowed()) on.startActivity(Intent(on, AllowContactsActivity::class.java))
+    }
+}
+
 /**
- * Asks for permission to add contacts, and nothing else. Opened from the notification a
- * browser's first "Add to contacts" puts up; the page then saves on its next press.
+ * Asks for permission to add contacts, and nothing else, after a browser's first "Add to
+ * contacts" ([NewContactStore.askOnPhone]); the page then saves on its next press. Android
+ * counts it with reading contacts: where that is allowed already, it says yes without a dialog.
  */
 class AllowContactsActivity : Activity() {
 

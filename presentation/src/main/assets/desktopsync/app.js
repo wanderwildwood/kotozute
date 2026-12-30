@@ -17,6 +17,18 @@ function themeLabel() {
   return themePref === 'auto' ? 'Auto' : (themePref === 'dark' ? 'Dark' : 'Light');
 }
 
+const TEXT_SIZES = {
+  small: { label: 'Small', by: 0.88 }, normal: { label: 'Normal', by: 1 }, large: { label: 'Large', by: 1.2 }
+};
+let textSize = TEXT_SIZES[localStorage.getItem('textSize')] ? localStorage.getItem('textSize') : 'normal';
+
+function setTextSize(name) {
+  textSize = name;
+  localStorage.setItem('textSize', name);
+  document.documentElement.style.setProperty('--text', TEXT_SIZES[name].by);
+}
+setTextSize(textSize);
+
 function applyTheme() {
   const resolved = themePref === 'auto' ? (darkQuery.matches ? 'dark' : 'light') : themePref;
   document.documentElement.dataset.theme = resolved;
@@ -1860,13 +1872,19 @@ async function openSettings() {
   // phone being reachable.
   settingsPanelEl.append(heading('This browser'));
 
+  const size = actionRow('Text size', TEXT_SIZES[textSize].label, () => {
+    const names = Object.keys(TEXT_SIZES);
+    setTextSize(names[(names.indexOf(textSize) + 1) % names.length]);
+    size.querySelector('.note').textContent = TEXT_SIZES[textSize].label;
+  });
+
   const theme = actionRow('Theme', null, () => { cycleTheme(); });
   const themeVal = document.createElement('span');
   themeVal.id = 'themeValue';
   themeVal.className = 'note';
   themeVal.textContent = themeLabel();
   theme.querySelector('.label').append(themeVal);
-  settingsPanelEl.append(theme);
+  settingsPanelEl.append(theme, size);
 
   settingsPanelEl.append(settingRow('Notifications',
     'Who wrote and what, while this page is in the background', notifyOn(), setNotify));
@@ -2517,6 +2535,24 @@ async function markThreadRead(id) {
   }
 }
 
+function sameDay(a, b) { return new Date(a).toDateString() === new Date(b).toDateString(); }
+
+/** "Today", "Yesterday", "Monday, Dec 28", and the year once it is not this one. */
+function dayLabel(ms) {
+  const d = new Date(ms);
+  const now = new Date();
+  if (sameDay(d, now)) return 'Today';
+  if (sameDay(d, new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return 'Yesterday';
+  return d.toLocaleDateString([], Object.assign({ weekday: 'long', month: 'short', day: 'numeric' },
+    d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }));
+}
+
+/** Whether [b] carries straight on from [a]: the same person, the same day, within five minutes. */
+function isRun(a, b) {
+  return a.isMe === b.isMe && (a.from || '') === (b.from || '') &&
+    b.date - a.date < 5 * 60 * 1000 && sameDay(a.date, b.date);
+}
+
 async function loadMessages() {
   if (activeThreadId === null) return;
   // Which thread this request is for. Read once, up front, and checked again on arrival:
@@ -2540,7 +2576,7 @@ async function loadMessages() {
   // So is each message's status. A message going from sending to sent, or to not sent, keeps
   // its id and its date, so without it the page went on saying "sending…" under a message
   // that had gone, until the reader opened another conversation and came back (issue #4).
-  const sig = forThread + ':' + messageLimit + ':' + messages.length + ':' +
+  const sig = forThread + ':' + new Date().toDateString() + ':' + messageLimit + ':' + messages.length + ':' +
     (messages.length ? messages[messages.length - 1].id + ':' + messages[messages.length - 1].date : '') + ':' +
     // And its words: an edit keeps the id, the date and the status, so without them an edited
     // message went on showing what it said before until another conversation was opened.
@@ -2579,9 +2615,18 @@ async function loadMessages() {
   // Walks with the loop so each message can be compared with the one above it.
   let previousSubId = null;
 
-  messages.forEach(m => {
+  messages.forEach((m, at) => {
+    const above = messages[at - 1];
+    const below = messages[at + 1];
+    if (!above || !sameDay(above.date, m.date)) {
+      const day = document.createElement('div');
+      day.className = 'day';
+      day.textContent = dayLabel(m.date);
+      messagesEl.append(day);
+    }
     const wrap = document.createElement('div');
-    wrap.className = 'msg' + (m.isMe ? ' me' : '');
+    const goesOn = !!below && isRun(m, below);
+    wrap.className = 'msg' + (m.isMe ? ' me' : '') + (goesOn ? ' run' : '');
     const inner = document.createElement('div');
     inner.className = 'stack';
     const bubble = document.createElement('div');
@@ -2770,8 +2815,8 @@ async function loadMessages() {
     const marksSim = sim !== null && (previousSubId === null || String(m.subId) !== String(previousSubId));
     previousSubId = m.subId;
 
-    stamp.textContent = formatTime(m.date, true)
-      + (m.status === 'failed' ? ' · not sent'
+    const time = new Date(m.date).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const more = (m.status === 'failed' ? ' · not sent'
         : m.status === 'sending' ? ' · sending…'
         : '')
       + (m.edited ? ' · edited' : '')
@@ -2780,9 +2825,13 @@ async function loadMessages() {
       // is indistinguishable from one that lost something, and the reader has no way to
       // know a message they are looking at is on a clock.
       + (m.expiresAt ? ' · ' + expiryLabel(m.expiresAt) : '');
+    // The day is on the line above, and a run says its time once, under its last. What there
+    // is to say besides the time is said wherever it belongs.
+    stamp.textContent = goesOn ? more.replace(/^ · /, '') : time + more;
+    bubble.title = formatTime(m.date, true);
     // In a group the phone sends who each received message is from; one-to-one threads
     // send nothing, because the name is already at the top of the screen.
-    if (m.from) {
+    if (m.from && !(above && isRun(above, m))) {
       const who = document.createElement('div');
       who.className = 'who';
       who.textContent = m.from;
@@ -2791,7 +2840,7 @@ async function loadMessages() {
       inner.append(bubble);
     }
     if (chips) inner.append(chips);
-    inner.append(stamp);
+    if (stamp.textContent) inner.append(stamp);
     // The phone opens a message's actions with a long press; on a desktop that is the
     // right-click, and a long press on a touchscreen still arrives as one.
     wrap.addEventListener('contextmenu', e => {

@@ -49,7 +49,7 @@ An HTTP + WebSocket server runs *inside the app on the phone* and serves its own
 - An archive shelf and a blocked list, so nothing filed away is out of reach
 - Cross between someone's SMS and Signal threads from a badge in the thread header
 - Safety numbers, the Signal account and the devices on it
-- Settings: theme, unread-at-the-top, the Signal switches, VPN only, and a sync you can trigger from the browser
+- Settings: theme, text size, unread-at-the-top, the Signal switches, VPN only, and a sync you can trigger from the browser
 - Scheduled messages on both rails: write one now, pick a time, and the phone sends it whether
   or not the browser is still open — and see what is waiting, and cancel it
 - Reading a thread in the browser marks it read on the phone and clears its notification

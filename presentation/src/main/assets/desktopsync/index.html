@@ -88,7 +88,7 @@
     border-bottom: 3px solid var(--ink);
     flex: 0 0 auto;
   }
-  header h1 { font-size: 20px; margin: 0; font-weight: 700; letter-spacing: -0.01em; }
+  header h1 { font-size: calc(20px * var(--text, 1)); margin: 0; font-weight: 700; letter-spacing: -0.01em; }
   /* Floating compose button, bottom-left over the conversation list. Fixed rather
      than inside #threads so it stays put while the list scrolls. */
   #newBtn {
@@ -102,7 +102,7 @@
     cursor: pointer;
   }
   #newBtn:hover { opacity: 0.8; background: var(--ink); color: var(--paper); }
-  #status { margin-left: auto; font-size: 13px; color: var(--muted); }
+  #status { margin-left: auto; font-size: calc(13px * var(--text, 1)); color: var(--muted); }
   #settingsBtn {
     display: flex; align-items: center; justify-content: center;
     width: 30px; height: 30px; padding: 0;
@@ -123,22 +123,22 @@
   }
   #settingsPanel[hidden] { display: none; }
   #settingsPanel h3 {
-    margin: 10px 14px 4px; font-size: 11px; font-weight: 700;
+    margin: 10px 14px 4px; font-size: calc(11px * var(--text, 1)); font-weight: 700;
     text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
   }
   #settingsPanel .row {
     display: flex; align-items: center; gap: 10px;
-    padding: 9px 14px; font-size: 13px; cursor: pointer;
+    padding: 9px 14px; font-size: calc(13px * var(--text, 1)); cursor: pointer;
   }
   #settingsPanel .row:hover { background: var(--line); }
   #settingsPanel .row input[type=checkbox] { margin: 0; flex: 0 0 auto; }
   #settingsPanel .row .label { flex: 1 1 auto; }
-  #settingsPanel .row .note { display: block; font-size: 11px; color: var(--muted); }
+  #settingsPanel .row .note { display: block; font-size: calc(11px * var(--text, 1)); color: var(--muted); }
   #settingsPanel .row.act { color: var(--ink); }
   #settingsPanel .row.act.danger { color: #a00; }
   #settingsPanel hr { margin: 6px 0; border: 0; border-top: 1px solid var(--line); }
   #themeBtn {
-    padding: 5px 12px; font: inherit; font-size: 12px; font-weight: 700;
+    padding: 5px 12px; font: inherit; font-size: calc(12px * var(--text, 1)); font-weight: 700;
     border: 1px solid var(--line); border-radius: 14px;
     background: var(--paper); color: var(--muted); cursor: pointer;
   }
@@ -146,9 +146,9 @@
   #launcherPanel {
     position: absolute; right: 12px; top: 52px; z-index: 40; max-width: 420px;
     background: var(--paper); color: var(--ink); border: 2px solid var(--ink);
-    border-radius: 12px; padding: 14px 16px; font-size: 13px; line-height: 1.5;
+    border-radius: 12px; padding: 14px 16px; font-size: calc(13px * var(--text, 1)); line-height: 1.5;
   }
-  #launcherPanel h2 { font-size: 14px; margin: 0 0 6px; }
+  #launcherPanel h2 { font-size: calc(14px * var(--text, 1)); margin: 0 0 6px; }
   #launcherPanel p { margin: 0 0 10px; }
   #launcherPanel a.dl {
     display: inline-block; padding: 5px 12px; border: 2px solid var(--ink);
@@ -160,7 +160,7 @@
     cursor: pointer; padding: 0; text-decoration: underline;
   }
   #installBtn, #launcherBtn {
-    font: inherit; font-size: 13px; padding: 4px 10px; margin-left: 8px;
+    font: inherit; font-size: calc(13px * var(--text, 1)); padding: 4px 10px; margin-left: 8px;
     border: 2px solid var(--ink); border-radius: 999px; background: var(--paper);
     color: var(--ink); cursor: pointer; text-decoration: none; line-height: 1.4;
   }
@@ -181,13 +181,13 @@
   }
   #searchWrap { flex: 0 0 auto; padding: 10px 12px; border-bottom: 1px solid var(--line); }
   #markAllBtn {
-    margin-top: 8px; width: 100%; padding: 6px 8px; font-size: 13px;
+    margin-top: 8px; width: 100%; padding: 6px 8px; font-size: calc(13px * var(--text, 1));
     background: none; color: var(--muted); border: 1px solid var(--line); border-radius: 4px;
     cursor: pointer;
   }
   #markAllBtn:hover { color: var(--ink); border-color: var(--ink); }
   #archiveBtn {
-    margin-top: 8px; width: 100%; padding: 6px 8px; font-size: 13px;
+    margin-top: 8px; width: 100%; padding: 6px 8px; font-size: calc(13px * var(--text, 1));
     background: none; color: var(--muted); border: 1px solid var(--line); border-radius: 4px;
     cursor: pointer;
   }
@@ -199,7 +199,7 @@
   }
   #threadMenu button {
     display: block; width: 100%; padding: 7px 14px; border: 0; background: none;
-    font: inherit; font-size: 13px; color: var(--ink); text-align: left; cursor: pointer;
+    font: inherit; font-size: calc(13px * var(--text, 1)); color: var(--ink); text-align: left; cursor: pointer;
   }
   #threadMenu button:hover { background: var(--line); }
   #threadMenu button.danger { color: #a00; }
@@ -218,41 +218,41 @@
     background: var(--paper); color: var(--ink);
     border: 1px solid var(--ink); border-radius: 6px;
   }
-  #infoCard h2 { margin: 0 0 12px; font-size: 16px; }
+  #infoCard h2 { margin: 0 0 12px; font-size: calc(16px * var(--text, 1)); }
   #infoCard:has(.mediaPanel) { width: 760px; max-width: 760px; }
   /* What the panels that ask for something are made of. */
-  .panelField { display: block; margin-top: 12px; font-size: 12px; color: var(--muted); }
+  .panelField { display: block; margin-top: 12px; font-size: calc(12px * var(--text, 1)); color: var(--muted); }
   .panelField input, .panelField textarea, .panelField select {
     display: block; width: 100%; margin-top: 4px; padding: 7px 10px;
-    font: inherit; font-size: 14px; background: var(--paper); color: var(--ink);
+    font: inherit; font-size: calc(14px * var(--text, 1)); background: var(--paper); color: var(--ink);
     border: 1px solid var(--line); border-radius: 4px;
   }
-  .panelCheck { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; }
+  .panelCheck { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: calc(13px * var(--text, 1)); }
   .panelCheck input { margin: 0; }
-  .panelBtn { margin: 14px 8px 0 0; padding: 6px 14px; font-size: 13px; border-width: 1px; border-radius: 4px; }
+  .panelBtn { margin: 14px 8px 0 0; padding: 6px 14px; font-size: calc(13px * var(--text, 1)); border-width: 1px; border-radius: 4px; }
   .panelBtn.danger { color: #a00; border-color: #a00; }
   .panelBtn.danger:hover:not(:disabled) { background: #a00; color: #fff; }
   .panelList { max-height: 240px; margin-top: 8px; overflow-y: auto; }
   .panelList label, .panelList .member {
     display: flex; align-items: center; gap: 10px; padding: 7px 4px;
-    font-size: 13px; border-bottom: 1px solid var(--line); cursor: pointer;
+    font-size: calc(13px * var(--text, 1)); border-bottom: 1px solid var(--line); cursor: pointer;
   }
   .panelList .member { cursor: default; }
   .panelList input { margin: 0; flex: 0 0 auto; }
-  .panelList .who2 { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .panelList .who2 { margin-left: auto; font-size: calc(11px * var(--text, 1)); color: var(--muted); }
   .panelError { font-weight: 700; }
   /* A contact card in a bubble. */
   .msg .bubble .card.attachLink { display: block; text-decoration: none; cursor: default; }
   .card .cardName { font-weight: 700; }
-  .card .cardLine { font-size: 13px; color: var(--muted); }
-  .card button { margin-top: 6px; padding: 4px 10px; font-size: 12px; border-width: 1px; border-radius: 4px; }
+  .card .cardLine { font-size: calc(13px * var(--text, 1)); color: var(--muted); }
+  .card button { margin-top: 6px; padding: 4px 10px; font-size: calc(12px * var(--text, 1)); border-width: 1px; border-radius: 4px; }
   /* A poll in a bubble. The bar behind an answer is its share of the votes. */
   .poll { min-width: 240px; }
-  .poll .pollKind { font-size: 11px; color: var(--muted); }
+  .poll .pollKind { font-size: calc(11px * var(--text, 1)); color: var(--muted); }
   .poll .pollQuestion { margin: 2px 0 6px; font-weight: 700; }
   .poll .pollOption {
     display: flex; gap: 8px; align-items: baseline; width: 100%; margin-top: 5px; padding: 6px 10px;
-    font-size: 14px; font-weight: 400; text-align: left; border: 1px solid var(--line); border-radius: 6px;
+    font-size: calc(14px * var(--text, 1)); font-weight: 400; text-align: left; border: 1px solid var(--line); border-radius: 6px;
     background: linear-gradient(to right, var(--active) var(--share, 0%), transparent var(--share, 0%));
   }
   .poll .pollOption:hover:not(:disabled) {
@@ -261,43 +261,43 @@
   }
   .poll .pollOption:disabled { opacity: 1; }
   .poll .pollOption.mine { border-color: var(--ink); font-weight: 700; }
-  .poll .pollOption .count { margin-left: auto; font-size: 12px; }
-  .poll .pollEnd { margin-top: 8px; padding: 4px 10px; font-size: 12px; border-width: 1px; border-radius: 4px; }
+  .poll .pollOption .count { margin-left: auto; font-size: calc(12px * var(--text, 1)); }
+  .poll .pollEnd { margin-top: 8px; padding: 4px 10px; font-size: calc(12px * var(--text, 1)); border-width: 1px; border-radius: 4px; }
   /* Every picture and file of a conversation. */
   .mediaPanel { max-height: 66vh; overflow-y: auto; }
   .mediaGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 4px; }
   .mediaGrid img, .mediaGrid a {
     display: flex; width: 100%; height: 120px; object-fit: cover; background: var(--active);
-    align-items: center; justify-content: center; color: var(--ink); font-size: 13px; text-decoration: none;
+    align-items: center; justify-content: center; color: var(--ink); font-size: calc(13px * var(--text, 1)); text-decoration: none;
   }
   .mediaGrid img { cursor: zoom-in; }
-  .mediaFile { display: flex; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .mediaFile { display: flex; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: calc(13px * var(--text, 1)); }
   .mediaFile a { color: var(--ink); overflow-wrap: anywhere; }
-  .mediaFile span { margin-left: auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
-  #infoCard p { margin: 12px 0 0; font-size: 13px; line-height: 1.5; }
+  .mediaFile span { margin-left: auto; color: var(--muted); font-size: calc(11px * var(--text, 1)); white-space: nowrap; }
+  #infoCard p { margin: 12px 0 0; font-size: calc(13px * var(--text, 1)); line-height: 1.5; }
   #infoCard p.changed { font-weight: 700; }
   .safetyNumber {
-    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 15px;
+    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: calc(15px * var(--text, 1));
     line-height: 1.7; letter-spacing: .5px; word-spacing: 6px;
   }
   #linkFilter {
-    width: 100%; margin-top: 12px; padding: 7px 10px; font: inherit; font-size: 14px;
+    width: 100%; margin-top: 12px; padding: 7px 10px; font: inherit; font-size: calc(14px * var(--text, 1));
     background: var(--paper); color: var(--ink);
     border: 1px solid var(--line); border-radius: 4px;
   }
   #linkList { max-height: 300px; margin-top: 8px; overflow-y: auto; }
   #linkList button {
-    display: block; width: 100%; padding: 8px 10px; font: inherit; font-size: 13px;
+    display: block; width: 100%; padding: 8px 10px; font: inherit; font-size: calc(13px * var(--text, 1));
     text-align: left; background: none; color: var(--ink);
     border: 0; border-bottom: 1px solid var(--line); cursor: pointer;
   }
   #linkList button:hover { background: var(--line); }
   #schedList { max-height: 320px; margin-top: 12px; overflow-y: auto; }
   .schedRow { padding: 10px 0; border-bottom: 1px solid var(--line); }
-  .schedMeta { font-size: 11px; color: var(--muted); }
-  .schedBody { margin: 3px 0 6px; font-size: 13px; word-break: break-word; }
+  .schedMeta { font-size: calc(11px * var(--text, 1)); color: var(--muted); }
+  .schedBody { margin: 3px 0 6px; font-size: calc(13px * var(--text, 1)); word-break: break-word; }
   .schedRow button {
-    padding: 3px 10px; font: inherit; font-size: 12px;
+    padding: 3px 10px; font: inherit; font-size: calc(12px * var(--text, 1));
     background: none; color: #a00;
     border: 1px solid var(--line); border-radius: 3px; cursor: pointer;
   }
@@ -305,37 +305,37 @@
   .schedRow button:disabled { opacity: .5; cursor: default; }
   .acctNumber {
     margin-top: 10px; font-family: ui-monospace, Menlo, Consolas, monospace;
-    font-size: 16px; letter-spacing: .5px;
+    font-size: calc(16px * var(--text, 1)); letter-spacing: .5px;
   }
   #devList { margin-top: 10px; }
   .devRow { padding: 8px 0; border-bottom: 1px solid var(--line); }
-  .devName { font-size: 13px; }
-  .devMeta { font-size: 11px; color: var(--muted); }
+  .devName { font-size: calc(13px * var(--text, 1)); }
+  .devMeta { font-size: calc(11px * var(--text, 1)); color: var(--muted); }
   #infoClose {
-    margin-top: 16px; padding: 6px 14px; font: inherit; font-size: 13px;
+    margin-top: 16px; padding: 6px 14px; font: inherit; font-size: calc(13px * var(--text, 1));
     background: var(--ink); color: var(--paper); border: 0; border-radius: 4px; cursor: pointer;
   }
   #pairGate { max-width: 340px; margin: 18vh auto; padding: 0 20px; text-align: center; }
-  #pairGate h1 { font-size: 20px; margin: 0 0 12px; }
-  #pairGate p { font-size: 13px; color: var(--muted); line-height: 1.5; margin: 0 0 16px; }
-  #pairCode { width: 100%; box-sizing: border-box; padding: 10px; font-size: 22px;
+  #pairGate h1 { font-size: calc(20px * var(--text, 1)); margin: 0 0 12px; }
+  #pairGate p { font-size: calc(13px * var(--text, 1)); color: var(--muted); line-height: 1.5; margin: 0 0 16px; }
+  #pairCode { width: 100%; box-sizing: border-box; padding: 10px; font-size: calc(22px * var(--text, 1));
     letter-spacing: 4px; text-align: center; border: 1px solid var(--line);
     border-radius: 6px; background: var(--paper); color: var(--ink); }
-  #pairGo { margin-top: 12px; padding: 8px 20px; font-size: 14px; cursor: pointer; }
+  #pairGo { margin-top: 12px; padding: 8px 20px; font-size: calc(14px * var(--text, 1)); cursor: pointer; }
   #pairErr { color: #b00020; margin-top: 12px; }
   #signalSetup { flex: 0 0 auto; padding: 10px 12px; border-bottom: 1px solid var(--line);
     background: var(--panel, transparent); }
-  #signalSetup p { margin: 0 0 8px; font-size: 12px; color: var(--muted); line-height: 1.45; }
-  #signalSetup code { font-size: 11px; }
+  #signalSetup p { margin: 0 0 8px; font-size: calc(12px * var(--text, 1)); color: var(--muted); line-height: 1.45; }
+  #signalSetup code { font-size: calc(11px * var(--text, 1)); }
   #signalSetupRow { display: flex; gap: 6px; }
-  #signalPayload { flex: 1 1 auto; min-width: 0; padding: 6px 8px; font-size: 12px;
+  #signalPayload { flex: 1 1 auto; min-width: 0; padding: 6px 8px; font-size: calc(12px * var(--text, 1));
     border: 1px solid var(--line); border-radius: 4px; background: var(--paper, #fff);
     color: var(--ink, #000); }
-  #signalPairBtn { flex: 0 0 auto; padding: 6px 12px; font-size: 12px; cursor: pointer; }
+  #signalPairBtn { flex: 0 0 auto; padding: 6px 12px; font-size: calc(12px * var(--text, 1)); cursor: pointer; }
   #signalSetupError { color: #b00020; margin-top: 6px; }
   #searchBox { position: relative; }
   #searchField {
-    width: 100%; padding: 8px 12px; font: inherit; font-size: 14px;
+    width: 100%; padding: 8px 12px; font: inherit; font-size: calc(14px * var(--text, 1));
     border: 1px solid var(--ink); border-radius: 18px;
     outline: none; background: var(--paper); color: var(--ink);
   }
@@ -345,7 +345,7 @@
     position: absolute; top: 50%; right: 6px; transform: translateY(-50%);
     width: 24px; height: 24px; padding: 0; line-height: 1;
     display: flex; align-items: center; justify-content: center;
-    font: inherit; font-size: 18px;
+    font: inherit; font-size: calc(18px * var(--text, 1));
     border: 0; border-radius: 50%; cursor: pointer;
     background: transparent; color: var(--muted);
   }
@@ -355,10 +355,10 @@
     flex: 1 1 auto;
     overflow-y: auto;
   }
-  #noMatches { padding: 16px; font-size: 13px; color: var(--muted); }
+  #noMatches { padding: 16px; font-size: calc(13px * var(--text, 1)); color: var(--muted); }
   #loadMore {
     display: block; margin: 0 auto 18px; padding: 8px 18px;
-    font: inherit; font-size: 13px; font-weight: 700;
+    font: inherit; font-size: calc(13px * var(--text, 1)); font-weight: 700;
     border: 2px solid var(--ink); border-radius: 8px;
     background: var(--paper); color: var(--ink); cursor: pointer;
   }
@@ -371,7 +371,7 @@
   .thread:hover { background: var(--hover); }
   .thread.active { background: var(--active); }
   .thread .row { display: flex; align-items: baseline; gap: 8px; }
-  .thread .name { font-weight: 700; font-size: 15px; }
+  .thread .name { font-weight: 700; font-size: calc(15px * var(--text, 1)); }
   /* The find bar sits between the header and the messages, out of the composer's way. */
   #findBar { display: flex; align-items: center; gap: 6px; padding: 6px 10px;
              border-bottom: 1px solid var(--line); }
@@ -379,7 +379,7 @@
      so the bar was drawn over an empty pane before a conversation had even been chosen. */
   #findBar[hidden] { display: none; }
   #findBar input { flex: 1; min-width: 0; }
-  #findCount { font-size: 12px; opacity: 0.7; white-space: nowrap; }
+  #findCount { font-size: calc(12px * var(--text, 1)); opacity: 0.7; white-space: nowrap; }
   #findBar button { padding: 2px 8px; }
   /* A match is outlined; the one being looked at is filled, so stepping is visible
      without having to read the bubbles. */
@@ -390,24 +390,24 @@
   #crossBtn {
     /* auto, not a fixed gap: it takes the slack in the row and ends up hard right,
        whatever else is or is not showing beside the title. */
-    margin-left: auto; padding: 3px 9px; font-size: 11px; font-weight: 700;
+    margin-left: auto; padding: 3px 9px; font-size: calc(11px * var(--text, 1)); font-weight: 700;
     background: var(--ink); color: var(--paper);
     border: 0; border-radius: 3px; cursor: pointer; white-space: nowrap;
   }
   #crossBtn:hover { opacity: .8; }
   .headBtn {
-    padding: 3px 9px; font-size: 11px; font-weight: 700; white-space: nowrap;
+    padding: 3px 9px; font-size: calc(11px * var(--text, 1)); font-weight: 700; white-space: nowrap;
     border: 1px solid var(--ink); border-radius: 3px;
   }
   /* Whichever comes first takes the slack, so they sit together at the far end. */
   #paneTitle { margin-right: auto; }
   #paneHeader:has(#toWrap:not([hidden])) #paneTitle { margin-right: 0; }
   #crossBtn { margin-left: 0; }
-  .thread .rail { background: var(--ink); color: var(--paper); font-size: 10px; font-weight: 700;
+  .thread .rail { background: var(--ink); color: var(--paper); font-size: calc(10px * var(--text, 1)); font-weight: 700;
     padding: 1px 6px; border-radius: 3px; white-space: nowrap; }
-  .thread .when { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .thread .when { margin-left: auto; font-size: calc(12px * var(--text, 1)); color: var(--muted); white-space: nowrap; }
   .thread .snippet {
-    font-size: 13px; color: var(--muted); margin-top: 3px;
+    font-size: calc(13px * var(--text, 1)); color: var(--muted); margin-top: 3px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .thread.unread .name, .thread.unread .snippet { font-weight: 700; color: var(--ink); }
@@ -424,7 +424,7 @@
   #toWrap { position: relative; flex: 1 1 auto; max-width: 340px; }
   #toField {
     width: 100%;
-    padding: 7px 12px; font: inherit; font-size: 15px; font-weight: 400;
+    padding: 7px 12px; font: inherit; font-size: calc(15px * var(--text, 1)); font-weight: 400;
     border: 1px solid var(--ink); border-radius: 18px;
     outline: none; background: var(--paper); color: var(--ink);
   }
@@ -438,18 +438,18 @@
      be no wider than the carrier name it holds. */
   #simField {
     flex: 0 0 auto;
-    padding: 7px 12px; font: inherit; font-size: 15px; font-weight: 400;
+    padding: 7px 12px; font: inherit; font-size: calc(15px * var(--text, 1)); font-weight: 400;
     border: 1px solid var(--ink); border-radius: 18px;
     outline: none; background: var(--paper); color: var(--ink);
   }
   .suggestion { padding: 9px 12px; cursor: pointer; font-weight: 400; }
   .suggestion + .suggestion { border-top: 1px solid var(--line); }
   .suggestion:hover, .suggestion.sel { background: var(--active); }
-  .suggestion .sName { font-weight: 700; font-size: 14px; }
-  .suggestion .sNum { font-size: 13px; color: var(--muted); }
+  .suggestion .sName { font-weight: 700; font-size: calc(14px * var(--text, 1)); }
+  .suggestion .sNum { font-size: calc(13px * var(--text, 1)); color: var(--muted); }
   #messages { flex: 1 1 auto; overflow-y: auto; padding: 20px; }
   #empty {
-    margin: auto; color: var(--muted); font-size: 14px;
+    margin: auto; color: var(--muted); font-size: calc(14px * var(--text, 1));
     display: flex; height: 100%; align-items: center; justify-content: center;
   }
 
@@ -463,7 +463,7 @@
     border: 1px solid var(--ink); border-radius: 18px;
     background: var(--paper);
     white-space: pre-wrap; overflow-wrap: break-word;
-    font-size: 15px; line-height: 1.4;
+    font-size: calc(15px * var(--text, 1)); line-height: 1.4;
   }
   .msg .bubble img.attach {
     display: block; max-width: 100%; max-height: 340px;
@@ -489,7 +489,7 @@
      an absence, not something anyone typed. */
   .viewOnce { font-style: italic; color: var(--muted); }
   .reactions {
-    margin-top: 4px; padding: 0 6px; font-size: 13px; line-height: 1;
+    margin-top: 4px; padding: 0 6px; font-size: calc(13px * var(--text, 1)); line-height: 1;
     /* Its own line under the bubble, outside it, not hung off the bubble's corner: the
        browser bubble is a plain flow box and a faked overlap would need absolute
        positioning to gain nothing. Inside the bubble it read as part of the message. */
@@ -500,22 +500,22 @@
   .reactRow { display: flex; gap: 2px; padding: 2px; }
   .reactRow button {
     flex: 1; border: 2px solid transparent; background: none; cursor: pointer;
-    font-size: 20px; line-height: 1; padding: 6px 4px; border-radius: 4px;
+    font-size: calc(20px * var(--text, 1)); line-height: 1; padding: 6px 4px; border-radius: 4px;
   }
   .reactRow button:hover { background: var(--hover); }
   .reactRow button.on { border-color: var(--ink); }
   /* The send-later row. Same ink-on-paper treatment as the composer above it. */
   #laterRow {
     display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    padding: 8px 10px; border-top: 1px solid var(--line); font-size: 13px;
+    padding: 8px 10px; border-top: 1px solid var(--line); font-size: calc(13px * var(--text, 1));
   }
   /* A display rule of its own beats the [hidden] attribute, so hiding it has to be said
      explicitly. Two other panels on this page have been caught by exactly this. */
   #laterRow[hidden] { display: none; }
-  #recordRow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 14px; }
+  #recordRow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: calc(14px * var(--text, 1)); }
   #recordRow[hidden] { display: none; }
   #recordTime { flex: 1 1 auto; }
-  #recordRow button, #laterRow button { padding: 6px 14px; font-size: 13px; }
+  #recordRow button, #laterRow button { padding: 6px 14px; font-size: calc(13px * var(--text, 1)); }
   #laterRow input {
     font: inherit; padding: 4px 6px; border: 1px solid var(--line);
     background: var(--paper); color: var(--ink); border-radius: 4px;
@@ -523,12 +523,12 @@
   /* A quoted reply's antecedent. Muted and clipped to two lines: it is there to say what
      is being answered, not to be read again in full. */
   #replying {
-    font-size: 12px; color: var(--muted); padding: 6px 12px; cursor: pointer;
+    font-size: calc(12px * var(--text, 1)); color: var(--muted); padding: 6px 12px; cursor: pointer;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   #replying:hover { color: inherit; }
   .quote {
-    font-size: 12px; color: var(--muted); margin-bottom: 4px;
+    font-size: calc(12px * var(--text, 1)); color: var(--muted); margin-bottom: 4px;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   }
   /* Links in a message. Underlined rather than coloured: this page is ink on paper, and on
@@ -539,9 +539,18 @@
   .spoiler:not(.shown), .spoiler:not(.shown) * { color: transparent; }
   .msg.current .bubble .spoiler:not(.shown) { background: var(--paper); }
   .msgLink:hover { text-decoration-thickness: 2px; }
-  .expiry { margin-top: 4px; font-size: 11px; color: var(--muted); }
-  .msg .who { font-size: 11px; color: var(--muted); margin-bottom: 3px; }
-  .msg .stamp { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .expiry { margin-top: 4px; font-size: calc(11px * var(--text, 1)); color: var(--muted); }
+  /* The day, once, between the messages of two days. */
+  .day {
+    display: flex; align-items: center; gap: 12px; margin: 20px 0 14px;
+    font-size: calc(12px * var(--text, 1)); font-weight: 700; color: var(--muted);
+  }
+  .day:first-child { margin-top: 0; }
+  .day::before, .day::after { content: ""; flex: 1 1 auto; border-top: 1px solid var(--line); }
+  /* Not the last of a run: the next one follows closely, and carries the time for both. */
+  .msg.run { margin-bottom: 4px; }
+  .msg .who { font-size: calc(11px * var(--text, 1)); color: var(--muted); margin-bottom: 3px; }
+  .msg .stamp { font-size: calc(11px * var(--text, 1)); color: var(--muted); margin-top: 4px; }
   .msg .bubble video.attach { display: block; max-width: 100%; height: auto; }
   .msg .bubble video.attach:not(:first-child) { margin-top: 8px; }
   .msg.me .stamp { text-align: right; }
@@ -557,7 +566,7 @@
     align-items: flex-end;
   }
   input[type=text], #body {
-    flex: 1 1 auto; padding: 11px 14px; font: inherit; font-size: 15px;
+    flex: 1 1 auto; padding: 11px 14px; font: inherit; font-size: calc(15px * var(--text, 1));
     border: 1px solid var(--ink); border-radius: 22px; outline: none;
     background: var(--paper); color: var(--ink);
   }
@@ -591,7 +600,7 @@
   #emojiPanel.open { display: flex; }
   #emojiTabs { display: flex; flex-wrap: wrap; gap: 6px; }
   #emojiTabs button {
-    padding: 4px 10px; font-size: 12px; font-weight: 700;
+    padding: 4px 10px; font-size: calc(12px * var(--text, 1)); font-weight: 700;
     border: 1px solid var(--line); border-radius: 12px;
     background: var(--paper); color: var(--muted);
   }
@@ -602,11 +611,11 @@
   }
   #emojiGrid button {
     padding: 0; height: 34px; border: none; background: none;
-    font-size: 21px; line-height: 1; border-radius: 6px;
+    font-size: calc(21px * var(--text, 1)); line-height: 1; border-radius: 6px;
   }
   #emojiGrid button:hover { background: var(--line); color: inherit; }
   /* Square like the attach button, so the two read as a pair. */
-  #emojiBtn, #mic { flex: 0 0 auto; padding: 11px 0; width: 44px; font-size: 18px; line-height: 1; }
+  #emojiBtn, #mic { flex: 0 0 auto; padding: 11px 0; width: 44px; font-size: calc(18px * var(--text, 1)); line-height: 1; }
 
   /* The composer is a column now: the attachment strip sits above the row that
      holds the box and the buttons, so a queued picture pushes the text up rather
@@ -629,24 +638,24 @@
   /* A file with no preview of its own still needs to show that it is queued. */
   .thumb .name {
     display: flex; align-items: center; justify-content: center; height: 100%;
-    font-size: 10px; text-align: center; padding: 4px; word-break: break-all;
+    font-size: calc(10px * var(--text, 1)); text-align: center; padding: 4px; word-break: break-all;
   }
   .thumb button {
     position: absolute; top: 0; right: 0; width: 20px; height: 20px; padding: 0;
-    font-size: 14px; line-height: 1; border: 0; border-bottom-left-radius: 8px;
+    font-size: calc(14px * var(--text, 1)); line-height: 1; border: 0; border-bottom-left-radius: 8px;
     background: var(--ink); color: var(--paper); cursor: pointer;
   }
   /* Square, so it reads as an icon button beside the round composer, and sized to
      match the Send button's height rather than the text box's. */
   #attach {
-    flex: 0 0 auto; padding: 11px 0; width: 44px; font-size: 20px; line-height: 1;
+    flex: 0 0 auto; padding: 11px 0; width: 44px; font-size: calc(20px * var(--text, 1)); line-height: 1;
   }
   /* Dropping a file anywhere over the conversation counts, so the target is the
      whole pane and not a small strip nobody would aim for. */
   #messages.dropping { outline: 3px dashed var(--ink); outline-offset: -6px; }
 
   button {
-    padding: 11px 22px; font: inherit; font-weight: 700; font-size: 15px;
+    padding: 11px 22px; font: inherit; font-weight: 700; font-size: calc(15px * var(--text, 1));
     border: 2px solid var(--ink); border-radius: 10px;
     background: var(--paper); color: var(--ink); cursor: pointer;
   }
@@ -678,14 +687,14 @@
   #lbClose {
     position: absolute; top: 16px; right: 20px;
     width: 40px; height: 40px; padding: 0;
-    font-size: 26px; line-height: 1; font-weight: 400;
+    font-size: calc(26px * var(--text, 1)); line-height: 1; font-weight: 400;
     border: 2px solid var(--paper); border-radius: 8px;
     background: transparent; color: var(--paper);
   }
   #lbClose:hover { background: var(--paper); color: var(--ink); }
   #lbOpen {
     position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
-    font-size: 13px; color: var(--paper); cursor: pointer;
+    font-size: calc(13px * var(--text, 1)); color: var(--paper); cursor: pointer;
   }
 </style>
 </head>

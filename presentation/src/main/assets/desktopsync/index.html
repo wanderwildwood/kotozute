@@ -227,6 +227,16 @@
     font: inherit; font-size: calc(14px * var(--text, 1)); background: var(--paper); color: var(--ink);
     border: 1px solid var(--line); border-radius: 4px;
   }
+  #infoCard:has(.contactForm) { width: 560px; max-width: calc(100vw - 32px); }
+  .contactForm { max-height: calc(100vh - 230px); padding-right: 8px; overflow-y: auto; }
+  #infoBody .panelField input { border: 1px solid var(--line); border-radius: 4px; padding: 7px 10px; }
+  .fieldRow { display: flex; gap: 8px; }
+  .fieldRow .panelField { flex: 1; min-width: 0; }
+  .wayRow { display: flex; gap: 8px; }
+  .wayRow input { flex: 1; min-width: 0; }
+  .panelField .wayRow select { flex: none; width: auto; }
+  .wayMore { margin-top: 6px; padding: 0; border: 0; background: none; color: var(--muted); font-size: calc(12px * var(--text, 1)); text-decoration: underline; }
+  .personRow { display: block; width: 100%; padding: 8px 4px; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; color: inherit; font-size: calc(13px * var(--text, 1)); }
   .panelCheck { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: calc(13px * var(--text, 1)); }
   .panelCheck input { margin: 0; }
   .panelBtn { margin: 14px 8px 0 0; padding: 6px 14px; font-size: calc(13px * var(--text, 1)); border-width: 1px; border-radius: 4px; }
@@ -772,6 +782,7 @@
              group and an MMS group are different groups rather than two views of one. -->
         <button type="button" id="crossBtn" hidden></button>
         <button type="button" id="newGroupBtn" class="headBtn" hidden>New group</button>
+        <button type="button" id="contactsBtn" class="headBtn" hidden>Contacts</button>
         <!-- Only for a number that is nobody's yet; it saves to the phone's own contacts. -->
         <button type="button" id="addContactBtn" class="headBtn" hidden>Add to contacts</button>
         <button type="button" id="moreBtn" class="headBtn" title="More" aria-label="More" hidden>&#8943;</button>

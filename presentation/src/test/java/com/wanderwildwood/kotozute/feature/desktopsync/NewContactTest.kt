@@ -31,12 +31,9 @@ class NewContactTest {
         assertEquals(phone, bookForNewContact(mapOf(dav to 50, phone to 1), syncing) { it == dav })
 
     @Test
-    fun `a contact needs a name and something to reach it by`() {
-        assertNull(NewContact.of("  ", listOf("+1 555 010 0199")))
-        assertNull(NewContact.of("Ada Whitlock", listOf("none")))
-        val ada = NewContact.of(" Ada \n Whitlock ", listOf(" +1 555 010 0199 ", "+1 555 010 0199"))!!
-        assertEquals("Ada Whitlock", ada.name)
-        assertEquals(listOf("+1 555 010 0199"), ada.numbers)
+    fun `a name written as one is parted at its last word`() {
+        assertEquals("Ada May" to "Whitlock", nameParts(" Ada May  Whitlock "))
+        assertEquals("Ada" to "", nameParts("Ada"))
     }
 
     @Test
@@ -54,6 +51,8 @@ class NewContactTest {
                 "TEL;TYPE=CELL:+1 555 010 0199\r\nEMAIL:ada@example.com\r\nEND:VCARD\r\n"
         )!!
         assertEquals("Ada Whitlock", card.name)
+        assertEquals("Ada", card.first)
+        assertEquals("Whitlock", card.last)
         assertEquals(listOf("+1 555 010 0199"), card.numbers)
         assertEquals(listOf("ada@example.com"), card.emails)
         assertNull(readCard("not a card"))

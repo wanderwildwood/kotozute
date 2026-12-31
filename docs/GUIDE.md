@@ -42,7 +42,8 @@ An HTTP + WebSocket server runs *inside the app on the phone* and serves its own
 - Send replies, and start new conversations with contact autocomplete (by name or number)
 - Pictures and video display inline and play in place, on both rails, and every photo and file of a conversation in one panel
 - Start a group, on Signal or as a text; for a Signal group, see who is in it, rename it, add people or leave
-- Save a new number, or a contact card somebody sent, to the phone's contacts
+- Save a new number, or a contact card somebody sent, to the phone's contacts, with first and last name, more numbers, email, company, address, birthday and a note
+- Edit somebody already in the phone's contacts, from the conversation or by looking them up
 - Record a voice message with the computer's microphone
 - Edit a Signal message you sent; start a Signal poll, vote in one and end your own
 - The unread count in the tab, and the computer's own notifications if you switch them on

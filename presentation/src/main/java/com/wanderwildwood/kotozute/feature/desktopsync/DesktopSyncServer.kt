@@ -511,6 +511,7 @@ class DesktopSyncServer(
             uri == "/desktop-entry" && session.method == Method.GET -> serveDesktopEntry()
             uri == "/signal-link" && session.method == Method.GET -> serveSignalLink()
             uri == "/api/contacts" && session.method == Method.GET -> handleContacts(session)
+            uri == "/api/contacts/one" && session.method == Method.GET -> handleOneContact(session)
             uri == "/api/contacts" && session.method == Method.POST -> handleNewContact(session)
             partCardMatch != null && session.method == Method.GET ->
                 handlePartCard(partCardMatch.groupValues[1].toLong())
@@ -2973,7 +2974,7 @@ class DesktopSyncServer(
             runCatching { conversationRepository.getConversation(threadId) }.getOrNull()
                 ?.recipients?.singleOrNull()?.address
         }
-        if (number != null && isPersonsNumber(number) && !known(number)) about.put("newNumber", number)
+        if (number != null && isPersonsNumber(number)) about.put(if (known(number)) "contactNumber" else "newNumber", number)
         return jsonResponse(Response.Status.OK, about)
     }
 
@@ -2981,8 +2982,22 @@ class DesktopSyncServer(
     private fun known(number: String): Boolean =
         runCatching { contactRepository.isContact(number) }.getOrDefault(true)
 
+    /** Somebody from the phone's contacts, as the form that edits them wants it. */
+    private fun handleOneContact(session: IHTTPSession): Response {
+        val number = session.parameters["number"]?.firstOrNull().orEmpty()
+        val found = if (number.isBlank()) null else runCatching { newContacts.find(number, session.parameters["name"]?.firstOrNull()) }
+            .onFailure { Timber.w(it, "Desktop Sync: a contact was not read") }.getOrNull()
+        found ?: return jsonResponse(
+            Response.Status.NOT_FOUND, JSONObject().put("error", "This contact is kept by another app and cannot be edited here.")
+        )
+        return jsonResponse(
+            Response.Status.OK,
+            ContactForm.show(found.rows, newContacts::typeName).put("id", found.id).put("version", found.version).put("more", found.more)
+        )
+    }
+
     /**
-     * Saves somebody to the phone's contacts, in the address book the Connections app would use.
+     * Saves somebody to, or changes them in, the phone's contacts, in the address book the Connections app would use.
      *
      * Only the phone's own screen can allow this app to change contacts, so the first request
      * puts the question there and answers that it is waiting; the page keeps what was typed.
@@ -2990,13 +3005,12 @@ class DesktopSyncServer(
     private fun handleNewContact(session: IHTTPSession): Response {
         val request = readSmallJson(session, MAX_WORDS_BODY_BYTES)
             ?: return jsonResponse(Response.Status.BAD_REQUEST, JSONObject().put("error", "bad request body"))
-        fun strings(name: String) =
-            request.optJSONArray(name)?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
-        val contact = NewContact.of(request.optString("name"), strings("numbers"), strings("emails"))
-            ?: return jsonResponse(
-                Response.Status.BAD_REQUEST, JSONObject().put("error", "A contact needs a name and a number.")
-            )
-        if (contact.numbers.isNotEmpty() && contact.numbers.all(::known)) {
+        val form = ContactForm.read(request)
+        val entry = request.optLong("id", -1).takeIf { it >= 0 }
+        val problem = form.problem()
+            ?: "A contact needs a phone number or an email address.".takeIf { entry == null && form.numbers.isEmpty() && form.emails.isEmpty() }
+        if (problem != null) return jsonResponse(Response.Status.BAD_REQUEST, JSONObject().put("error", problem))
+        if (entry == null && form.numbers.isNotEmpty() && form.numbers.all { known(it.value) }) {
             return jsonResponse(
                 Response.Status.CONFLICT, JSONObject().put("error", "That number is already in the phone's contacts.")
             )
@@ -3008,8 +3022,13 @@ class DesktopSyncServer(
                 "The phone has to allow this once. Open Messaging on the phone, choose Allow if it asks, then press Save again."
             ))
         }
-        return runCatching { newContacts.save(contact) }.fold(
-            onSuccess = {
+        return runCatching {
+            if (entry == null) { newContacts.add(form); true } else newContacts.edit(entry, request.optLong("version"), form)
+        }.fold(
+            onSuccess = { saved ->
+                if (!saved) return@fold jsonResponse(Response.Status.CONFLICT, JSONObject().put(
+                    "error", "This contact was changed on the phone just now. Close this and open it again."
+                ))
                 runCatching { syncContacts() }.onFailure { Timber.w(it, "Desktop Sync: contacts not re-read") }
                 notifyChanged()
                 jsonResponse(Response.Status.OK, JSONObject().put("ok", true))
@@ -3048,6 +3067,9 @@ class DesktopSyncServer(
         } ?: return jsonResponse(Response.Status.NOT_FOUND, JSONObject().put("error", "that card could not be read"))
         return jsonResponse(Response.Status.OK, JSONObject()
             .put("name", card.name)
+            .put("first", card.first)
+            .put("last", card.last)
+            .put("company", card.company)
             .put("numbers", JSONArray(card.numbers))
             .put("emails", JSONArray(card.emails))
             .put("known", card.numbers.isNotEmpty() && card.numbers.all(::known)))

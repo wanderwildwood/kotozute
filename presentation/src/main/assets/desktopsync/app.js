@@ -215,6 +215,7 @@ const recordSendEl = document.getElementById('recordSend');
 const recordCancelEl = document.getElementById('recordCancel');
 const newGroupBtnEl = document.getElementById('newGroupBtn');
 const addContactBtnEl = document.getElementById('addContactBtn');
+const contactsBtnEl = document.getElementById('contactsBtn');
 const moreBtnEl = document.getElementById('moreBtn');
 const emojiPanelEl = document.getElementById('emojiPanel');
 const emojiTabsEl = document.getElementById('emojiTabs');
@@ -522,6 +523,7 @@ function enterComposeMode() {
   simFieldEl.hidden = sims.length < 2;
   hideThreadButtons();
   newGroupBtnEl.hidden = false;
+  contactsBtnEl.hidden = false;
   // What is typed here starts as a text; somebody on Signal is reached by picking them, and
   // a Signal group by "New group". Without this the rail of the last thread opened would
   // linger and gate the composer.
@@ -542,6 +544,7 @@ function enterComposeMode() {
 function exitComposeMode() {
   composeMode = false;
   newGroupBtnEl.hidden = true;
+  contactsBtnEl.hidden = true;
   toWrapEl.hidden = true;
   simFieldEl.hidden = true;
   toFieldEl.value = '';
@@ -3174,34 +3177,181 @@ moreBtnEl.addEventListener('click', e => {
   const id = activeThreadId;
   const items = [['Photos and files', () => showMedia(id)]];
   if (about.group) items.unshift(['Group details', () => showGroup(id)]);
+  if (about.contactNumber) items.unshift(['Edit contact', () => editContact(about.contactNumber, activeThreadTitle)]);
   const r = moreBtnEl.getBoundingClientRect();
   showMenu(items, r.right - 160, r.bottom + 4);
 });
 
 addContactBtnEl.addEventListener('click', () => {
-  if (about.newNumber) askNewContact({ name: '', numbers: [about.newNumber], emails: [] });
+  if (about.newNumber) askNewContact({ numbers: [about.newNumber], emails: [] });
 });
 
 /* ── Contacts ────────────────────────────────────────────────────────────────── */
 
-function askNewContact(who, saved) {
-  const body = openPanel('Add to contacts');
-  const name = panelField('Name');
-  name.input.value = who.name || '';
-  body.append(name.wrap);
-  who.numbers.concat(who.emails || []).forEach(n => body.append(panelNote(n)));
+const PHONE_TYPES = [['mobile', 'Mobile'], ['home', 'Home'], ['work', 'Work'], ['other', 'Other']];
+const EMAIL_TYPES = [['home', 'Home'], ['work', 'Work'], ['other', 'Other']];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
+  'October', 'November', 'December'];
+
+function askNewContact(who) {
+  const line = value => ({ value });
+  contactForm('Add to contacts', {
+    first: who.first, last: who.last, company: who.company,
+    numbers: who.numbers.map(line), emails: (who.emails || []).map(line), birthday: '',
+  });
+}
+
+/** Somebody already in the phone's contacts, found by a number of theirs. */
+async function editContact(number, name) {
+  const res = await api('/api/contacts/one?number=' + encodeURIComponent(number) +
+    (name ? '&name=' + encodeURIComponent(name) : '')).catch(() => null);
+  const who = res && await res.json().catch(() => null);
+  if (!who || who.error) {
+    openPanel('Edit contact').append(panelNote((who && who.error) || 'the phone did not answer', 'panelError'));
+    return;
+  }
+  contactForm('Edit contact', who);
+}
+
+/** Lines of one kind, each with its type; one emptied is taken away when saved. */
+function waysField(label, ways, types, inputType, body) {
+  const head = document.createElement('div');
+  head.className = 'panelField';
+  head.textContent = label;
+  const lines = [];
+  const add = way => {
+    const row = document.createElement('div');
+    row.className = 'wayRow';
+    const input = document.createElement('input');
+    input.type = inputType;
+    input.autocomplete = 'off';
+    input.value = way.value || '';
+    input.setAttribute('aria-label', label);
+    const type = document.createElement('select');
+    type.setAttribute('aria-label', label + ' type');
+    if (way.named) type.add(new Option(way.named, ''));
+    types.forEach(([value, words]) => type.add(new Option(words, value)));
+    type.value = way.named ? '' : way.type || types[0][0];
+    row.append(input, type);
+    head.insertBefore(row, more);
+    lines.push({ id: way.id, input, type });
+    return input;
+  };
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'wayMore';
+  more.textContent = 'Add another';
+  more.addEventListener('click', () => add({}).focus());
+  head.append(more);
+  (ways.length ? ways : [{}]).forEach(add);
+  body.append(head);
+  return {
+    lines,
+    read: () => lines.map(l => ({ id: l.id, value: l.input.value.trim(), type: l.type.value })).filter(l => l.value),
+  };
+}
+
+/** A birthday, whose year may not be known: 1990-05-14 or --05-14. */
+function birthdayField(value, body) {
+  const wrap = document.createElement('div');
+  wrap.className = 'panelField';
+  wrap.textContent = 'Birthday';
+  const row = document.createElement('div');
+  row.className = 'wayRow';
+  const month = document.createElement('select');
+  month.setAttribute('aria-label', 'Birthday month');
+  month.add(new Option('Month', ''));
+  MONTHS.forEach((name, i) => month.add(new Option(name, String(i + 1).padStart(2, '0'))));
+  const number = (placeholder, label) => {
+    const input = document.createElement('input');
+    input.inputMode = 'numeric';
+    input.autocomplete = 'off';
+    input.placeholder = placeholder;
+    input.setAttribute('aria-label', label);
+    return input;
+  };
+  const day = number('Day', 'Birthday day');
+  const year = number('Year, if known', 'Birthday year');
+  const had = /^(\d{4}|-)-(\d\d)-(\d\d)$/.exec(value || '');
+  if (had) {
+    month.value = had[2];
+    day.value = String(Number(had[3]));
+    year.value = had[1] === '-' ? '' : had[1];
+  }
+  row.append(month, day, year);
+  wrap.append(row);
+  body.append(wrap);
+  return () => {
+    const d = day.value.trim(), y = year.value.trim();
+    if (!month.value && !d && !y) return '';
+    return (y || '-') + '-' + month.value + '-' + d.padStart(2, '0');
+  };
+}
+
+function contactForm(title, who) {
+  const body = openPanel(title);
+  // The lines scroll by themselves, so Save is always in sight.
+  const top = document.createElement('div');
+  top.className = 'contactForm';
+  body.append(top);
+  const beside = into => {
+    const row = document.createElement('div');
+    row.className = 'fieldRow';
+    into.append(row);
+    return row;
+  };
+  const field = (label, value, into, tag) => {
+    const f = panelField(label, tag);
+    f.input.value = value || '';
+    into.append(f.wrap);
+    return f.input;
+  };
+  if (who.more) {
+    top.append(panelNote('This person is in more than one of the phone\u2019s address books. This changes one of them.'));
+  }
+  const names = beside(top);
+  const first = field('First name', who.first, names);
+  const middle = who.middle ? field('Middle name', who.middle, names) : null;
+  const last = field('Last name', who.last, names);
+  const numbers = waysField('Phone', who.numbers, PHONE_TYPES, 'tel', top);
+
+  // Short until more is wanted, or there is more to see.
+  const rest = document.createElement('div');
+  const emails = waysField('Email', who.emails, EMAIL_TYPES, 'email', rest);
+  const company = field('Company', who.company, rest);
+  const street = field('Street address', who.street, rest, 'textarea');
+  street.rows = 2;
+  const place = beside(rest);
+  const city = field('City', who.city, place);
+  const region = field('State', who.region, place);
+  const postcode = field('ZIP code', who.postcode, place);
+  const country = field('Country', who.country, rest);
+  const birthday = who.birthdayWritten ? null : birthdayField(who.birthday, rest);
+  if (who.birthdayWritten) rest.append(panelNote('Birthday: ' + who.birthdayWritten));
+  const note = field('Note', who.note, rest, 'textarea');
+  note.rows = 3;
+  const shown = who.emails.length || [who.company, who.street, who.city, who.region, who.postcode, who.country,
+    who.birthday, who.birthdayWritten, who.note].some(Boolean);
+  rest.hidden = !shown;
+  const more = panelButton('More details', async () => { rest.hidden = false; more.hidden = true; });
+  more.hidden = !rest.hidden;
+  top.append(more, rest);
+
   const error = panelNote('', 'panelError');
   const save = panelButton('Save', async () => {
     error.textContent = '';
-    if (!name.input.value.trim()) { error.textContent = 'A contact needs a name.'; name.input.focus(); return; }
-    const answer = await postJson('/api/contacts',
-      { name: name.input.value, numbers: who.numbers, emails: who.emails || [] });
+    const form = {
+      id: who.id, version: who.version, first: first.value, middle: middle ? middle.value : '', last: last.value,
+      company: company.value, numbers: numbers.read(), emails: emails.read(), street: street.value, city: city.value,
+      region: region.value, postcode: postcode.value, country: country.value, note: note.value,
+    };
+    if (birthday) form.birthday = birthday();
+    const answer = await postJson('/api/contacts', form);
     if (answer.error) { error.textContent = answer.error; return; }
     statusEl.textContent = 'saved to the phone\u2019s contacts';
     cards.clear();
     lastMessagesSig = '';
     lastThreadsSig = '';
-    if (saved) saved();
     if (panelHolds(save)) closePanel();
     const id = activeThreadId;
     await refresh();
@@ -3210,10 +3360,40 @@ function askNewContact(who, saved) {
     if (now && activeThreadId === id) { activeThreadTitle = now.title; paneTitleEl.textContent = now.title; }
     if (id !== null && activeThreadId === id) loadAbout(id);
   });
-  name.input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) save.click(); });
+  body.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing && e.target.tagName === 'INPUT' && save.isConnected) save.click();
+  });
   body.append(error, save);
-  name.input.focus();
+  first.focus();
 }
+
+/** Everybody the phone knows, looked up by name or number. */
+function showContacts() {
+  const body = openPanel('Contacts');
+  const find = panelField('Find somebody');
+  const list = document.createElement('div');
+  list.className = 'panelList';
+  let asked = 0;
+  find.input.addEventListener('input', async () => {
+    const mine = ++asked;
+    const people = await contactsFor(find.input.value.trim());
+    if (mine !== asked) return;
+    list.innerHTML = '';
+    people.forEach(p => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'personRow';
+      row.textContent = p.name ? p.name + '  ' + p.number : p.number;
+      row.addEventListener('click', () => editContact(p.number, p.name));
+      list.append(row);
+    });
+    if (!people.length && find.input.value.trim().length > 1) list.append(panelNote('Nobody by that name or number.'));
+  });
+  body.append(find.wrap, list, panelButton('New contact', async () => askNewContact({ numbers: [] })));
+  find.input.focus();
+}
+
+contactsBtnEl.addEventListener('click', showContacts);
 
 /** What the phone read off each card, kept so a redraw of the conversation does not ask again. */
 const cards = new Map();

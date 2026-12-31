@@ -78,6 +78,12 @@ interface SettingsView : QkViewContract<SettingsState> {
     fun showDesktopSyncLinkDialog(urls: List<Pair<String, String>>, hiddenByVpnOnly: Boolean = false)
     fun askDesktopSyncReset()
 
+    /** Says what HTTPS does and costs, and offers to switch it. [on] is how it stands now. */
+    fun askDesktopSyncTls(on: Boolean)
+
+    /** Whether HTTPS should now be on. */
+    fun desktopSyncTlsConfirmed(): Observable<Boolean>
+
     /** The paired browsers, each with its label and when it was last used; tap one to forget it. */
     fun showDesktopSyncBrowsers(browsers: List<com.wanderwildwood.kotozute.feature.desktopsync.PairedBrowsers.Browser>)
     fun showSignalAccountDialog(account: com.wanderwildwood.kotozute.repository.SignalAccount?)

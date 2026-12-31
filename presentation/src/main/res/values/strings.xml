@@ -1140,19 +1140,22 @@
         <item quantity="other">%d unread</item>
     </plurals>
     <string name="settings_desktop_sync_link_title">Show link</string>
-    <string name="settings_desktop_sync_link_summary">Open this on your computer</string>
     <string name="settings_desktop_sync_link_bookmark">Each browser enters a code once and is then paired. Bookmark the address; it stays the same.</string>
     <string name="settings_desktop_sync_link_none">Desktop Sync is on, but this phone has no usable address yet.</string>
+    <string name="settings_desktop_sync_page_vpn_only">Connect a VPN, or turn off VPN only below.</string>
     <string name="settings_desktop_sync_link_vpn_only">VPN only is on and no VPN is connected. Connect one, or switch VPN only off in Settings, Desktop Sync.</string>
     <string name="settings_desktop_sync_tls_title">Use HTTPS</string>
+    <string name="settings_desktop_sync_tls_off">Off</string>
+    <string name="settings_desktop_sync_tls_turn_on">Turn on</string>
+    <string name="settings_desktop_sync_tls_turn_off">Turn off</string>
+    <string name="settings_desktop_sync_tls_warning">The browser will warn you: choose Advanced, then Proceed.</string>
     <string name="settings_desktop_sync_tls_summary">Needed before a browser will let the page record a voice message or show notifications. The phone makes its own certificate, which no browser can check, so the browser warns first: choose Advanced, then Proceed. It works on any network and needs no VPN. An already-paired browser needs the link again, and an app installed from the http address has to be installed again from the https one.</string>
     <string name="desktop_sync_tls_unavailable">HTTPS is on, and the phone could not prepare its certificate</string>
     <string name="settings_desktop_sync_vpn_only_title">VPN only</string>
-    <string name="settings_desktop_sync_vpn_only_summary">Refuse connections that don\'t come through a VPN</string>
+    <string name="settings_desktop_sync_vpn_only_summary">Refuse anything not on a VPN</string>
     <string name="settings_desktop_sync_reset_title">Forget all browsers</string>
-    <string name="settings_desktop_sync_reset_summary">Every browser will need a new code</string>
     <string name="settings_desktop_sync_reset_armed">Forget all — tap again</string>
-    <string name="settings_desktop_sync_reset_armed_summary">Every paired browser stops working at once</string>
+    <string name="settings_desktop_sync_reset_armed_summary">Every paired browser stops working at once and needs a new code</string>
     <string name="settings_desktop_sync_reset_done">All browsers forgotten</string>
     <string name="settings_desktop_sync_browsers_title">Paired browsers</string>
     <string name="settings_desktop_sync_browsers_summary_none">None yet</string>

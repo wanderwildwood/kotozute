@@ -1,10 +1,11 @@
 package com.wanderwildwood.kotozute.feature.settings
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** "Paired browsers" and "Forget all browsers" show whenever there is something to forget. */
+/** Which rows and addresses the Desktop Sync page shows. */
 class DesktopSyncRowsTest {
 
     @Test
@@ -22,5 +23,13 @@ class DesktopSyncRowsTest {
     @Test
     fun `hidden while it is off with nothing paired`() {
         assertFalse(desktopSyncBrowserRowsShown(enabled = false, paired = 0))
+    }
+
+    private val addresses = listOf("VPN" to "10.0.0.2", "Wi-Fi" to "192.168.1.20")
+
+    @Test
+    fun `VPN only leaves out what the server would refuse`() {
+        assertEquals(listOf("VPN" to "10.0.0.2"), desktopSyncShownAddresses(addresses, true, setOf("VPN")))
+        assertEquals(addresses, desktopSyncShownAddresses(addresses, false, setOf("VPN")))
     }
 }

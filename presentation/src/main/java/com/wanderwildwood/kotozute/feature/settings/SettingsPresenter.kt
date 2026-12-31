@@ -433,17 +433,8 @@ class SettingsPresenter @Inject constructor(
 
                         // Read over the network, so off the main thread, and shown even
                         // when it fails: a blank dialog would not say why it was blank.
-                        // ⚠ Takes effect on the next start of the server, not this instant:
-                        // the socket is made when Desktop Sync starts, so the switch restarts
-                        // it rather than leaving the setting and the socket disagreeing.
-                        R.id.desktopSyncTls -> {
-                            prefs.desktopSyncTls.set(!prefs.desktopSyncTls.get())
-                            // ⚠ One rebind, not a stop followed by a start: those race, and
-                            // losing the race leaves the relay down with nothing listening.
-                            if (prefs.desktopSyncEnabled.get()) {
-                                DesktopSyncService.rebind(context)
-                            }
-                        }
+                        // Asks first: what HTTPS costs is said before it is switched.
+                        R.id.desktopSyncTls -> view.askDesktopSyncTls(prefs.desktopSyncTls.get())
 
                         R.id.signalProfileName -> view.askSignalProfileName()
 
@@ -618,6 +609,20 @@ class SettingsPresenter @Inject constructor(
         view.desktopSyncResetConfirmed()
             .autoDisposable(view.scope())
             .subscribe { DesktopSyncService.forgetAllBrowsers(context, prefs) }
+
+        // ⚠ Takes effect on the next start of the server, not this instant: the socket is
+        // made when Desktop Sync starts, so the server is restarted here rather than leaving
+        // the setting and the socket disagreeing.
+        view.desktopSyncTlsConfirmed()
+            .autoDisposable(view.scope())
+            .subscribe { on ->
+                prefs.desktopSyncTls.set(on)
+                // ⚠ One rebind, not a stop followed by a start: those race, and losing the
+                // race leaves the relay down with nothing listening.
+                if (prefs.desktopSyncEnabled.get()) {
+                    DesktopSyncService.rebind(context)
+                }
+            }
 
         view.desktopSyncForgetConfirmed()
             .autoDisposable(view.scope())
@@ -929,11 +934,11 @@ class SettingsPresenter @Inject constructor(
      * restriction only VPN addresses are offered, because the others answer 403.
      */
     private fun desktopSyncUrls(): List<Pair<String, String>> {
-        return DesktopSyncService.reachableAddresses(context)
-            .filter {
-                !prefs.desktopSyncVpnOnly.get() ||
-                    it.first in DesktopSyncService.VPN_LABELS
-            }
+        return desktopSyncShownAddresses(
+            DesktopSyncService.reachableAddresses(context),
+            prefs.desktopSyncVpnOnly.get(),
+            DesktopSyncService.VPN_LABELS
+        )
             .map { (label, host) ->
                 label to DesktopSyncService.linkUrl(prefs.desktopSyncTls.get(), host, DesktopSyncService.PORT)
             }

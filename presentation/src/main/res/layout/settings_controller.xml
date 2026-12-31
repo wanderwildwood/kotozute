@@ -716,27 +716,31 @@
                 app:title="@string/settings_desktop_sync_title"
                 app:widget="@layout/settings_switch_widget" />
 
+            <!-- The address to type on the computer. Its words are set by the controller. -->
+            <com.wanderwildwood.kotozute.common.widget.QkTextView
+                android:id="@+id/desktopSyncAddress"
+                style="@style/TextPrimary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingLeft="24dp"
+                android:paddingTop="4dp"
+                android:paddingRight="24dp"
+                android:paddingBottom="4dp"
+                android:visibility="gone" />
+
             <com.wanderwildwood.kotozute.common.widget.PreferenceView
                 android:id="@+id/desktopSyncLink"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:visibility="gone"
-                app:summary="@string/settings_desktop_sync_link_summary"
                 app:title="@string/settings_desktop_sync_link_title" />
 
-            <!--
-                Serving over TLS, so a browser will treat the page as a secure context and
-                hand it the microphone. The summary says what it costs, because it costs
-                something visible every single visit.
-            -->
             <com.wanderwildwood.kotozute.common.widget.PreferenceView
-                android:id="@+id/desktopSyncTls"
+                android:id="@+id/desktopSyncBrowsers"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:visibility="gone"
-                app:summary="@string/settings_desktop_sync_tls_summary"
-                app:title="@string/settings_desktop_sync_tls_title"
-                app:widget="@layout/settings_switch_widget" />
+                app:title="@string/settings_desktop_sync_browsers_title" />
 
             <com.wanderwildwood.kotozute.common.widget.PreferenceView
                 android:id="@+id/desktopSyncVpnOnly"
@@ -747,19 +751,24 @@
                 app:title="@string/settings_desktop_sync_vpn_only_title"
                 app:widget="@layout/settings_switch_widget" />
 
+            <!--
+                Serving over TLS, so a browser will treat the page as a secure context and
+                hand it the microphone. It costs something visible every single visit, so
+                the row opens a dialog that says so before it switches.
+            -->
             <com.wanderwildwood.kotozute.common.widget.PreferenceView
-                android:id="@+id/desktopSyncBrowsers"
+                android:id="@+id/desktopSyncTls"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:visibility="gone"
-                app:title="@string/settings_desktop_sync_browsers_title" />
+                app:title="@string/settings_desktop_sync_tls_title" />
 
             <com.wanderwildwood.kotozute.common.widget.PreferenceView
                 android:id="@+id/desktopSyncReset"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:visibility="gone"
-                app:summary="@string/settings_desktop_sync_reset_summary"
+                app:showChevron="false"
                 app:title="@string/settings_desktop_sync_reset_title" />
 
         </LinearLayout>

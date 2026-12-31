@@ -65,7 +65,7 @@ whole layout down to fit rather than breaking, but it will be small.
 ### Setup
 
 1. In the app: **Settings → Desktop Sync**, and switch it on.
-2. Tap **Show link**. It gives you the address to open on your computer and a six-digit code to type in. The code lasts three minutes and works once. The browser then keeps a token of its own, so the bookmark is just the address; no token is ever put in a link.
+2. The page shows the address to open on your computer. Tap **Show link** for it again with a six-digit code to type in. The code lasts three minutes and works once. The browser then keeps a token of its own, so the bookmark is just the address; no token is ever put in a link.
 3. Switch it off again with the same row, or **Stop** on the notification. It is off by default, and once on it stays on until you switch it off: after a reboot, an app update or Android stopping the app it comes back by itself, so a pinned browser tab reconnects. If it ever cannot start (another app holding its port, say), it goes off and Settings says why.
 4. **Paired browsers** lists every browser that has entered a code, with when it was last used; tap one to forget it. **Forget all browsers** forgets every one. A forgotten browser stops working at once, open tabs included, and a browser unused for 30 days is forgotten by itself.
 

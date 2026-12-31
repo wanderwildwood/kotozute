@@ -26,6 +26,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
+import android.util.TypedValue
 import android.text.format.DateFormat
 import androidx.core.content.ContextCompat
 import android.view.Menu
@@ -36,6 +40,7 @@ import com.wanderwildwood.kotozute.common.DarkMode
 import com.wanderwildwood.kotozute.feature.extensions.isEmojiOnly
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
+import androidx.core.view.updatePadding
 import com.bluelinelabs.conductor.RouterTransaction
 import timber.log.Timber
 import com.google.android.material.snackbar.Snackbar
@@ -49,12 +54,14 @@ import com.wanderwildwood.kotozute.common.QkChangeHandler
 import com.wanderwildwood.kotozute.common.QkDialog
 import com.wanderwildwood.kotozute.common.base.QkController
 import com.wanderwildwood.kotozute.common.util.Colors
+import com.wanderwildwood.kotozute.common.util.TextViewStyler
 import com.wanderwildwood.kotozute.common.util.armedWatch
 import com.wanderwildwood.kotozute.common.util.extensions.animateLayoutChanges
 import com.wanderwildwood.kotozute.common.util.extensions.setBackgroundTint
 import com.wanderwildwood.kotozute.common.util.extensions.setVisible
 import com.wanderwildwood.kotozute.common.widget.PreferenceView
 import com.wanderwildwood.kotozute.common.widget.TextInputDialog
+import com.wanderwildwood.kotozute.feature.desktopsync.DesktopSyncService
 import com.wanderwildwood.kotozute.feature.settings.about.AboutDialog
 import com.wanderwildwood.kotozute.feature.settings.autodelete.AutoDeleteDialog
 import com.wanderwildwood.kotozute.feature.settings.swipe.SwipeActionsController
@@ -120,6 +127,18 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
     private val autoDeleteSubject: Subject<Int> = PublishSubject.create()
     private val desktopSyncResetSubject: Subject<Unit> = PublishSubject.create()
     private val desktopSyncForgetSubject: Subject<String> = PublishSubject.create()
+    private val desktopSyncTlsSubject: Subject<Boolean> = PublishSubject.create()
+
+    /**
+     * The network can change under an open page and nothing tells this screen, so the address
+     * is looked at again every few seconds. It is redrawn only when it differs.
+     */
+    private val addressTick: Runnable = object : Runnable {
+        override fun run() {
+            showDesktopSyncAddress()
+            binding.desktopSyncAddress.postDelayed(this, 3000)
+        }
+    }
     private val signalExportFolderSubject: Subject<String> = PublishSubject.create()
     private val signalBackupFolderSubject: Subject<String> = PublishSubject.create()
     private val signalBackupKeySubject: Subject<Pair<String, String>> = PublishSubject.create()
@@ -162,6 +181,7 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
 
     override fun onViewCreated() {
         binding.preferences.postDelayed({ binding.preferences?.animateLayoutChanges = true }, 100)
+        tightenDesktopRows()
         textSizeDialog.adapter.setData(R.array.text_sizes)
         sendDelayDialog.adapter.setData(R.array.delayed_sending_labels)
         groupMessagesDialog.adapter.setData(R.array.group_messages_labels)
@@ -177,10 +197,23 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
         }
     }
 
+    /** Desktop Sync's rows sit closer than the others', so the page fits without scrolling. */
+    private fun tightenDesktopRows() {
+        val section = binding.sectionDesktop
+        val density = section.resources.displayMetrics.density
+        val pad = (8 * density).toInt()
+        for (i in 0 until section.childCount) {
+            val row = section.getChildAt(i) as? PreferenceView ?: continue
+            row.minimumHeight = (48 * density).toInt()
+            row.findViewById<View>(R.id.textColumn).updatePadding(top = pad, bottom = pad)
+        }
+    }
+
     override fun onDetach(view: View) {
         // Leaving this screen for another one in the same activity is not a pause, so the
         // watch would not see it: an armed row must not be waiting when the screen comes back.
         if (resetArmed || unpairArmed || setAsideArmed || unreadableArmed) activity?.armedWatch()?.disarm()
+        binding.desktopSyncAddress.removeCallbacks(addressTick)
         super.onDetach(view)
     }
 
@@ -189,6 +222,7 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
         presenter.bindIntents(this)
         showSetAside()
         showAttachmentsLocked()
+        binding.desktopSyncAddress.post(addressTick)
         // After the intents are bound, never before: these are the results that came back
         // while this screen was stopped.
         pendingExportFolder?.let { folder ->
@@ -274,6 +308,7 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
         // Every section opens at its first page. The scroll view is shared, so without this a
         // section opened from the main list's second page began part way down, on a cut row.
         binding.contentView.scrollTo(0, 0)
+        showDesktopSyncAddress()
         setTitle(title)
         setAboutVisible(themedActivity?.toolbar?.menu)
     }
@@ -325,6 +360,8 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
     override fun desktopSyncResetConfirmed(): Observable<*> = desktopSyncResetSubject
 
     override fun desktopSyncForgetConfirmed(): Observable<String> = desktopSyncForgetSubject
+
+    override fun desktopSyncTlsConfirmed(): Observable<Boolean> = desktopSyncTlsSubject
 
     override fun signalExportFolderChosen(): Observable<String> = signalExportFolderSubject
 
@@ -481,7 +518,7 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
         resetArmed = false
         activity?.armedWatch()?.done(disarmRunnable)
         binding.desktopSyncReset.title = activity?.getString(R.string.settings_desktop_sync_reset_title).orEmpty()
-        binding.desktopSyncReset.summary = activity?.getString(R.string.settings_desktop_sync_reset_summary)
+        binding.desktopSyncReset.summary = null
     }
 
 
@@ -517,11 +554,14 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
         binding.delivery.checkbox.isChecked = state.deliveryEnabled
         binding.readReceipts.checkbox.isChecked = state.readReceiptsEnabled
         binding.desktopSync.summary = state.desktopSyncSummary
-        // Nothing to reset until there's a link to reset.
         binding.desktopSync.checkbox.isChecked = state.desktopSyncEnabled
         binding.desktopSyncLink.setVisible(state.desktopSyncEnabled)
         binding.desktopSyncTls.setVisible(state.desktopSyncEnabled)
-        binding.desktopSyncTls.checkbox.isChecked = state.desktopSyncTls
+        binding.desktopSyncTls.summary = context.getString(
+            if (state.desktopSyncTls) R.string.settings_desktop_sync_summary_on
+            else R.string.settings_desktop_sync_tls_off
+        )
+        showDesktopSyncAddress()
         binding.desktopSyncVpnOnly.setVisible(state.desktopSyncEnabled)
         binding.desktopSyncVpnOnly.checkbox.isChecked = state.desktopSyncVpnOnly
         // A paired browser can be forgotten, one or all, with the server off too.
@@ -1350,6 +1390,73 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
         binding.desktopSyncReset.title = activity?.getString(R.string.settings_desktop_sync_reset_armed).orEmpty()
         binding.desktopSyncReset.summary = activity?.getString(R.string.settings_desktop_sync_reset_armed_summary)
         activity?.armedWatch()?.arm(disarmRunnable)
+    }
+
+    override fun askDesktopSyncTls(on: Boolean) {
+        val activity = activity ?: return
+        activity.einkDialog()
+            .setTitle(R.string.settings_desktop_sync_tls_title)
+            .setMessage(R.string.settings_desktop_sync_tls_summary)
+            .setPositiveButton(
+                if (on) R.string.settings_desktop_sync_tls_turn_off
+                else R.string.settings_desktop_sync_tls_turn_on
+            ) { _, _ -> desktopSyncTlsSubject.onNext(!on) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /**
+     * The address to type into the computer's browser, large, on the page itself. With none
+     * to give, why not; with HTTPS on, what to do when the browser warns.
+     */
+    private fun showDesktopSyncAddress() {
+        val view = binding.desktopSyncAddress
+        val enabled = filePrefs.desktopSyncEnabled.get()
+        view.isVisible = enabled
+        if (!enabled || openSection != binding.sectionDesktop.id) return
+
+        val context = view.context
+        val vpnOnly = filePrefs.desktopSyncVpnOnly.get()
+        val tls = filePrefs.desktopSyncTls.get()
+        val all = DesktopSyncService.reachableAddresses(context)
+        val shown = desktopSyncShownAddresses(all, vpnOnly, DesktopSyncService.VPN_LABELS)
+
+        val textSize = filePrefs.textSize.get()
+        val small = TextViewStyler.sizeFor(TextViewStyler.SIZE_SECONDARY, textSize) ?: return
+        val primary = TextViewStyler.sizeFor(TextViewStyler.SIZE_PRIMARY, textSize) ?: return
+        // A third larger than a row's title, up to 30 sp unless the titles are larger still.
+        val large = maxOf(primary, minOf(primary * 4 / 3, 30f))
+
+        val text = SpannableStringBuilder()
+        fun line(words: String, size: Float) {
+            if (text.isNotEmpty()) text.append('\n')
+            val start = text.length
+            text.append(words)
+            text.setSpan(RelativeSizeSpan(size / large), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+
+        if (shown.isEmpty()) {
+            line(
+                context.getString(
+                    if (vpnOnly && all.isNotEmpty()) R.string.settings_desktop_sync_page_vpn_only
+                    else R.string.settings_desktop_sync_link_none
+                ),
+                small
+            )
+        } else {
+            line(context.getString(R.string.settings_desktop_sync_code_intro), small)
+            shown.forEach { (label, host) ->
+                val url = DesktopSyncService.linkUrl(tls, host, DesktopSyncService.PORT)
+                // With one address there is nothing to tell apart.
+                if (shown.size > 1) line(label, small)
+                line(url.substringBefore("://") + "://", small)
+                line(url.substringAfter("://"), large)
+            }
+            if (tls) line(context.getString(R.string.settings_desktop_sync_tls_warning), small)
+        }
+
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, large)
+        if (view.text.toString() != text.toString()) view.text = text
     }
 
     override fun showDesktopSyncBrowsers(

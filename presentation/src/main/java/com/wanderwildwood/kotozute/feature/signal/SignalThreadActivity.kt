@@ -2,6 +2,7 @@ package com.wanderwildwood.kotozute.feature.signal
 
 import com.wanderwildwood.kotozute.common.darkWindow
 import com.wanderwildwood.kotozute.common.DarkMode
+import com.wanderwildwood.kotozute.common.widget.PictureFrame
 import com.wanderwildwood.kotozute.common.widget.SelectionMenu
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
@@ -161,10 +162,12 @@ class SignalThreadActivity : QkThemedActivity() {
      */
     private var pendingLoads = 0
 
+    private fun photoQuality() = SignalAttachment.PhotoQuality.of(prefs.signalPhotoQuality.get())
+
     /** Adds one more picture to what is attached, and says how many there are. */
     private fun attachMore(uri: Uri) {
         thread(isDaemon = true) {
-            val result = runCatching { SignalAttachment.dataUri(this@SignalThreadActivity, uri) }
+            val result = runCatching { SignalAttachment.dataUri(this@SignalThreadActivity, uri, photoQuality()) }
             runOnUiThread {
                 pendingLoads = (pendingLoads - 1).coerceAtLeast(0)
                 showSendOrRecord()
@@ -774,7 +777,7 @@ class SignalThreadActivity : QkThemedActivity() {
     private fun attach(uri: Uri, viewOnce: Boolean = false) {
         thread(isDaemon = true) {
             val type = contentResolver.getType(uri) ?: "application/octet-stream"
-            val result = runCatching { SignalAttachment.dataUri(this@SignalThreadActivity, uri) }
+            val result = runCatching { SignalAttachment.dataUri(this@SignalThreadActivity, uri, photoQuality()) }
             runOnUiThread {
                 result.onSuccess { dataUri ->
                     pendingAttachment = dataUri
@@ -3172,6 +3175,9 @@ class SignalThreadActivity : QkThemedActivity() {
         var boundStatus: SignalRowStatus? = null
 
         init {
+            // Corners as round as the frame's: a playing GIF lies over the still.
+            b.gifPlayer.outlineProvider = PictureFrame.corners
+            b.gifPlayer.clipToOutline = true
             // Pictures and the playing GIF/video keep their colours in dark mode.
             DarkMode.keep(b.image)
             DarkMode.keep(b.gifPlayer)
@@ -3620,6 +3626,8 @@ class SignalThreadActivity : QkThemedActivity() {
             b.image.setVisible(false)
             b.attachment.setVisible(false)
             b.image.setImageDrawable(null)
+            // Drawn with the picture and gone with it: an empty frame would be a dot in the row.
+            b.imageFrame.foreground = null
             b.album.removeAllViews()
             b.album.setVisible(false)
             if (m.attachments.isBlank() || m.viewOnce) return
@@ -3629,7 +3637,7 @@ class SignalThreadActivity : QkThemedActivity() {
             // history import both store the whole list. Only this drew nothing past the
             // first, so an album of four arrived as one picture.
             if (all.length() > 1) {
-                bindAlbum(all, menuFor, m.id.takeIf { !m.outgoing })
+                bindAlbum(all, menuFor, m.id.takeIf { !m.outgoing }, m.outgoing)
                 return
             }
             val first = all.optJSONObject(0) ?: return
@@ -3698,6 +3706,7 @@ class SignalThreadActivity : QkThemedActivity() {
             // mark (VideoSlide.hasPlayOverlay: a video that is not a GIF).
             val video = type.startsWith("video/") && !gif
             fun labelUnderStill() {
+                b.imageFrame.foreground = PictureFrame.of(this@SignalThreadActivity, m.outgoing)
                 b.playOverlay.setVisible(video)
                 if (gif) {
                     b.attachment.setText(R.string.signal_gif_play)
@@ -3791,7 +3800,7 @@ class SignalThreadActivity : QkThemedActivity() {
          * @param listenedId the message to mark listened when its voice note plays, or null
          *   for our own.
          */
-        private fun bindAlbum(all: JSONArray, menuFor: (SavedAttachment?) -> Unit, listenedId: String?) {
+        private fun bindAlbum(all: JSONArray, menuFor: (SavedAttachment?) -> Unit, listenedId: String?, outgoing: Boolean) {
             val inflater = LayoutInflater.from(b.album.context)
             var playerTaken = false
             for (i in 0 until all.length()) {
@@ -3805,6 +3814,7 @@ class SignalThreadActivity : QkThemedActivity() {
                 val tile = inflater.inflate(R.layout.signal_album_tile, b.album, false)
                 val image = tile.findViewById<android.widget.ImageView>(R.id.image)
                 DarkMode.keep(image)
+                tile.foreground = PictureFrame.of(this@SignalThreadActivity, outgoing)
                 val label = tile.findViewById<android.widget.TextView>(R.id.label)
                 val id = entry.optString("id")
                 val type = entry.optString("type")

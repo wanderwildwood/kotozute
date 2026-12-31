@@ -338,7 +338,8 @@ class MainActivity : QkThemedActivity(), MainView {
         binding.toolbar.menu.findItem(R.id.markAllRead)?.isVisible =
             state.hasUnread && state.page is Inbox && selectedConversations != 0
 
-        val showFilterTabs = state.page is Inbox && !searchVisible && selectedConversations == 0
+        val showFilterTabs = state.page is Inbox && !searchVisible && selectedConversations == 0 &&
+            !prefs.hideTabs.get()
         binding.filterTabs.setVisible(showFilterTabs)
 
         // Hide compose button when search is active
@@ -383,10 +384,11 @@ class MainActivity : QkThemedActivity(), MainView {
         when (state.page) {
             is Inbox -> {
                 showBackButton(state.page.selected > 0)
-                // Only show title when items are selected, otherwise no title
+                // Only show title when items are selected, otherwise no title: the tabs have the
+                // room. With the tabs hidden, the app's name does.
                 title = when (state.page.selected != 0) {
                     true -> getString(R.string.main_title_selected, state.page.selected)
-                    false -> ""
+                    false -> if (prefs.hideTabs.get()) getString(R.string.app_name) else ""
                 }
                 if (binding.recyclerView.adapter !== conversationsAdapter)
                     binding.recyclerView.adapter = conversationsAdapter

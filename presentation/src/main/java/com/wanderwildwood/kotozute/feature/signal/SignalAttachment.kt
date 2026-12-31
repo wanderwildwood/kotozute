@@ -7,6 +7,8 @@ import android.net.Uri
 import android.util.Base64
 import com.wanderwildwood.kotozute.extensions.getType
 import com.wanderwildwood.kotozute.picture.PictureLimit
+import com.wanderwildwood.kotozute.util.ImageUtils
+import timber.log.Timber
 import java.io.ByteArrayOutputStream
 
 /**
@@ -20,10 +22,24 @@ import java.io.ByteArrayOutputStream
 object SignalAttachment {
 
     /**
-     * A phone photo base64s to several megabytes, and holding that twice over -- bytes and
-     * string -- is how a small device runs out of memory mid-send.
+     * The longest side of a picture opened full screen.
      */
     const val MAX_IMAGE_EDGE = 1600
+
+    /**
+     * How a photo is made ready to send: the sizes to try, longest side first, the most the
+     * file may weigh, and how hard it is compressed. The numbers are upstream's
+     * (`PushMediaConstraints.MediaConfig`): standard is its LEVEL_1, high its LEVEL_3.
+     */
+    enum class PhotoQuality(val edges: List<Int>, val maxBytes: Int, val jpeg: Int) {
+        STANDARD(listOf(1600, 1024, 768, 512), 1024 * 1024, 70),
+        HIGH(listOf(4096, 3072, 2048, 1600, 1024, 768, 512), 3 * 1024 * 1024, 75);
+
+        companion object {
+            /** From the setting, whose values are upstream's SentMediaQuality codes. */
+            fun of(code: Int) = if (code == 1) HIGH else STANDARD
+        }
+    }
     const val MAX_BYTES = 24 * 1024 * 1024
 
     /**
@@ -209,28 +225,29 @@ object SignalAttachment {
     /**
      * Read [uri] and encode it. Images are downscaled and re-encoded as JPEG first, except
      * GIFs, where re-encoding would throw away the animation.
+     *
+     * Never on the main thread: the picture is decoded here.
      */
-    fun dataUri(context: Context, uri: Uri): String {
+    fun dataUri(context: Context, uri: Uri, quality: PhotoQuality): String {
         // Uri.getType, not ContentResolver.getType: the latter returns null for a file://
         // Uri, which is what the Desktop Sync relay stages an upload as. That made every
         // picture sent from the browser go out as application/octet-stream -- unscaled, and
         // shown by the recipient's Signal as a file rather than an image.
         val resolver = context.contentResolver
         val type = uri.getType(context)
-        val bytes = if (type.startsWith("image/")) {
-            // The downscale reads at a reduced sample size and hands back a bounded JPEG, so
-            // a very large photo is made sendable rather than refused. Its fallback is a
-            // whole-file read, which is not, so that arm is measured first like any other.
-            downscale(resolver, uri) ?: readBounded(context, resolver, uri)
+        val still = type.startsWith("image/") && type != "image/gif"
+        val photo = if (still) downscale(context, uri, quality) else null
+        // The downscale hands back a bounded JPEG, so a very large photo is made sendable
+        // rather than refused. Its fallback is a whole-file read, which is not, so that arm is
+        // measured first like any other.
+        val bytes = if (photo != null) {
+            photo
         } else {
             readBounded(context, resolver, uri)
         }
         if (bytes.size > MAX_BYTES) throw TooLarge()
-        val encodedType = if (type.startsWith("image/") && type != "image/gif") {
-            "image/jpeg"
-        } else {
-            type
-        }
+        // Its own type when it could not be redrawn: the bytes are the file's then.
+        val encodedType = if (photo != null) "image/jpeg" else type
         return "data:$encodedType;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
     }
 
@@ -262,23 +279,35 @@ object SignalAttachment {
         resolver.openInputStream(uri)?.use { it.readBytes() }
             ?: throw IllegalArgumentException("cannot read $uri")
 
-    /** Decodes at a reduced sample size, then recompresses. Null if it is not an image. */
-    private fun downscale(resolver: android.content.ContentResolver, uri: Uri): ByteArray? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
-        val opts = BitmapFactory.Options().apply {
-            inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, MAX_IMAGE_EDGE)
+    /**
+     * The photo as a JPEG at the largest size [quality] allows. Null if it is not a picture.
+     *
+     * Not [sampleSizeFor]: it halves until the picture is under the edge, and a Kompakt photo
+     * (3264x2448) against 1600 came out at 816x612. Glide scales to the edge itself, and
+     * turns the picture the way the camera was held, which the JPEG made here no longer says.
+     */
+    private fun downscale(context: Context, uri: Uri, quality: PhotoQuality): ByteArray? =
+        firstThatFits(quality.edges, quality.maxBytes) { edge ->
+            runCatching {
+                val bitmap = ImageUtils.getScaledBitmap(context, uri, edge)
+                ByteArrayOutputStream().use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, quality.jpeg, out)
+                    out.toByteArray()
+                }
+            }.onFailure { Timber.w(it, "photo not made ready at $edge") }.getOrNull()
         }
-        val bmp = resolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, opts)
-        } ?: return null
 
-        return ByteArrayOutputStream().use { out ->
-            bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
-            bmp.recycle()
-            out.toByteArray()
+    /**
+     * The first of [edges] whose file weighs [maxBytes] or less; when none does, the smallest
+     * that could be made. A size that could not be made at all, for want of memory, is passed over.
+     */
+    internal fun firstThatFits(edges: List<Int>, maxBytes: Int, encode: (Int) -> ByteArray?): ByteArray? {
+        var last: ByteArray? = null
+        for (edge in edges) {
+            val bytes = encode(edge) ?: continue
+            if (bytes.size <= maxBytes) return bytes
+            last = bytes
         }
+        return last
     }
 }

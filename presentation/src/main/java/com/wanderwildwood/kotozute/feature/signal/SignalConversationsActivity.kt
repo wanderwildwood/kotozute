@@ -137,6 +137,7 @@ class SignalConversationsActivity : QkThemedActivity() {
      * difference is which threads the query returns.
      */
     private fun bindShelf() {
+        tabsHidden = prefs.hideTabs.get()
         threads?.removeAllChangeListeners()
         val results = signalRepo.getThreads(showingArchived)
         threads = results
@@ -150,8 +151,9 @@ class SignalConversationsActivity : QkThemedActivity() {
         // toggle, not a jump to another rail's inbox.
         val separate = !prefs.signalWeave.get() && !showingArchived
         binding.railBadge.setVisible(separate)
-        binding.filterTabs.setVisible(separate)
-        binding.toolbarTitle.setVisible(!separate)
+        val tabs = separate && !prefs.hideTabs.get()
+        binding.filterTabs.setVisible(tabs)
+        binding.toolbarTitle.setVisible(!tabs)
         selectFilterTab()
         // Opened as the first screen there is nothing to go up to; the archive shelf still
         // has its way back to the inbox.
@@ -219,6 +221,8 @@ class SignalConversationsActivity : QkThemedActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Back from Settings, where the tabs may just have been hidden or brought back.
+        if (tabsHidden != prefs.hideTabs.get()) bindShelf()
         // The same one-time ask as the text list, for a phone that opens here instead.
         BackgroundRunning.askOnce(this, prefs)
         Thread {
@@ -229,6 +233,9 @@ class SignalConversationsActivity : QkThemedActivity() {
             }
         }.also { it.isDaemon = true }.start()
     }
+
+    /** Whether the tabs were switched off when the list was last bound. */
+    private var tabsHidden = false
 
     private var lastConnection: SignalRepository.ConnectionState? = null
     private var smsTaken = false

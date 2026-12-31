@@ -464,7 +464,8 @@ class MainViewModel @Inject constructor(
         // its name, so it reloads the same way.
         io.reactivex.Observable.merge(
             prefs.unreadAtTop.asObservable().skip(1),
-            prefs.allOnlyPeople.asObservable().skip(1)
+            prefs.allOnlyPeople.asObservable().skip(1),
+            prefs.hideTabs.asObservable().skip(1)
         )
             .debounce(400, TimeUnit.MILLISECONDS)
             .observeOn(AndroidSchedulers.mainThread())

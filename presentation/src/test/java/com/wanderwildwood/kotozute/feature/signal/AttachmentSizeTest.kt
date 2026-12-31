@@ -91,3 +91,38 @@ class SampleSizeTest {
         assertEquals(1, SignalAttachment.sampleSizeFor(4032, 3024, 0))
     }
 }
+
+/** Which size of a photo is sent: the largest the setting allows that is not too heavy. */
+class PhotoToSendTest {
+
+    @Test
+    fun `the largest size is sent when it is light enough`() {
+        val tried = mutableListOf<Int>()
+        SignalAttachment.firstThatFits(listOf(1600, 1024), 100) { tried += it; ByteArray(100) }
+        assertEquals(listOf(1600), tried)
+    }
+
+    @Test
+    fun `a photo too heavy goes down a size, not away`() {
+        val sent = SignalAttachment.firstThatFits(listOf(1600, 1024, 768), 100) { ByteArray(it / 10) }
+        assertEquals(76, sent!!.size)
+        assertEquals(51, SignalAttachment.firstThatFits(listOf(1024, 512), 40) { ByteArray(it / 10) }!!.size)
+    }
+
+    @Test
+    fun `a size there is no memory for is passed over`() {
+        val sent = SignalAttachment.firstThatFits(listOf(4096, 2048), 100) { if (it > 3000) null else ByteArray(9) }
+        assertEquals(9, sent!!.size)
+    }
+
+    @Test
+    fun `something that is not a picture is not a photo`() {
+        assertEquals(null, SignalAttachment.firstThatFits(listOf(1600, 1024), 100) { null })
+    }
+
+    @Test
+    fun `standard holds a photo to 1600 and high to more than a Kompakt photo`() {
+        assertEquals(1600, SignalAttachment.PhotoQuality.of(0).edges.first())
+        assertTrue(SignalAttachment.PhotoQuality.of(1).edges.first() >= 3264)
+    }
+}

@@ -140,7 +140,8 @@ class ConversationsAdapter @Inject constructor(
         2 -> isUnknown(item)
         // Groups and requests each have a tab of their own; with this on, that is the only
         // place they appear, and the first tab -- People, then, not All -- is one to one.
-        else -> !(inbox && prefs.allOnlyPeople.get()) || !(isGroup(item) || isUnknown(item))
+        // Without tabs there is one list, and nothing may be missing from it.
+        else -> !(inbox && prefs.allOnlyPeople.get() && !prefs.hideTabs.get()) || !(isGroup(item) || isUnknown(item))
     }
 
     /**

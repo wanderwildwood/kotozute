@@ -19,6 +19,7 @@
 package com.wanderwildwood.kotozute.util
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.request.RequestOptions
@@ -57,6 +58,23 @@ object ImageUtils {
             .centerInside()
             .encodeQuality(quality)
             .submit(maxWidth, maxHeight)
+            .get()
+    }
+
+    /** The picture, upright, no side longer than [maxEdge] and never made bigger. Not on the main thread. */
+    fun getScaledBitmap(context: Context, uri: Uri, maxEdge: Int): Bitmap {
+        return GlideApp
+            .with(context.applicationContext)
+            .asBitmap()
+            .load(uri)
+            .apply(
+                RequestOptions()
+                .diskCacheStrategy(DiskCacheStrategy.NONE)
+                .skipMemoryCache(true)
+            )
+            .set(OversizedPictureDecoder.OWN_PICTURE, true)
+            .centerInside()
+            .submit(maxEdge, maxEdge)
             .get()
     }
 

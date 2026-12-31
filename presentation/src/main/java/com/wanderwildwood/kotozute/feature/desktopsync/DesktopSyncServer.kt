@@ -2269,7 +2269,10 @@ class DesktopSyncServer(
             val encoded = mutableListOf<String>()
             for (attachment in submission.attachments) {
                 val uri = runCatching {
-                    SignalAttachment.dataUri(context, attachment.uri)
+                    SignalAttachment.dataUri(
+                        context, attachment.uri,
+                        SignalAttachment.PhotoQuality.of(prefs.signalPhotoQuality.get())
+                    )
                 }.getOrElse { failure ->
                     val reason = if (failure is SignalAttachment.TooLarge) {
                         "that file is too large to send over Signal"

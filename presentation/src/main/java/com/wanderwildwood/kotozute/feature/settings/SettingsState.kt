@@ -35,6 +35,7 @@ data class SettingsState(
     val unreadAtTopEnabled: Boolean = false,
     val keepMutedArchived: Boolean = false,
     val allOnlyPeopleEnabled: Boolean = false,
+    val hideTabs: Boolean = false,
     val silenceUnknownSenders: Boolean = false,
     val keepDeleted: Boolean = true,
     /** Anything in Deleted. Its row shows while the switch is on, or while this is true. */
@@ -51,6 +52,8 @@ data class SettingsState(
     val longAsMms: Boolean = false,
     val maxMmsSizeSummary: String = "100KB",
     val maxMmsSizeId: Int = 100,
+    val photoQualitySummary: String = "",
+    val photoQualityId: Int = 0,
     val messageLinkHandlingSummary: String = "Ask before opening",
     val messageLinkHandlingId: Int = 2,
     val disableScreenshotsEnabled: Boolean = false,

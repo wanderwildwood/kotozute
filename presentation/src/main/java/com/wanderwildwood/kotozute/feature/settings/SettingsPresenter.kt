@@ -216,6 +216,20 @@ class SettingsPresenter @Inject constructor(
         disposables += prefs.longAsMms.asObservable()
                 .subscribe { enabled -> newState { copy(longAsMms = enabled) } }
 
+        disposables += prefs.hideTabs.asObservable()
+            .subscribe { hidden -> newState { copy(hideTabs = hidden) } }
+
+        val photoQualityLabels = context.resources.getStringArray(R.array.photo_qualities)
+        disposables += prefs.signalPhotoQuality.asObservable()
+            .subscribe { quality ->
+                newState {
+                    copy(
+                        photoQualitySummary = photoQualityLabels[quality.coerceIn(photoQualityLabels.indices)],
+                        photoQualityId = quality
+                    )
+                }
+            }
+
         val mmsSizeLabels = context.resources.getStringArray(R.array.mms_sizes)
         val mmsSizeIds = context.resources.getIntArray(R.array.mms_sizes_ids)
         disposables += prefs.mmsSize.asObservable()
@@ -475,6 +489,13 @@ class SettingsPresenter @Inject constructor(
 
                         R.id.allOnlyPeople -> prefs.allOnlyPeople.set(!prefs.allOnlyPeople.get())
 
+                        R.id.hideTabs -> {
+                            // The list left showing is the first one, whichever tab was open.
+                            prefs.conversationFilter.set(0)
+                            prefs.signalConversationFilter.set(0)
+                            prefs.hideTabs.set(!prefs.hideTabs.get())
+                        }
+
                         R.id.silenceUnknownSenders ->
                             prefs.silenceUnknownSenders.set(!prefs.silenceUnknownSenders.get())
 
@@ -508,6 +529,8 @@ class SettingsPresenter @Inject constructor(
                         R.id.longAsMms -> prefs.longAsMms.set(!prefs.longAsMms.get())
 
                         R.id.mmsSize -> view.showMmsSizePicker()
+
+                        R.id.photoQuality -> view.showPhotoQualityPicker()
 
                         R.id.filePicker -> view.showFilePickerDialog()
 
@@ -583,6 +606,10 @@ class SettingsPresenter @Inject constructor(
         view.mmsSizeSelected()
                 .autoDisposable(view.scope())
                 .subscribe(prefs.mmsSize::set)
+
+        view.photoQualitySelected()
+                .autoDisposable(view.scope())
+                .subscribe(prefs.signalPhotoQuality::set)
 
         view.messageLinkHandlingSelected()
             .autoDisposable(view.scope())

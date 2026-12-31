@@ -26,6 +26,7 @@ Measured against the stock app rather than guessed at:
 
 - No avatars — the stock app identifies a conversation by its title, not by per-message circles
 - Bubble borders: thin solid incoming, thick solid outgoing (upstream had these reversed, with a dashed outgoing border)
+- Pictures have the same border as the text beside them
 - Sender names always bold; message previews bold only when unread
 - Every screen is set in the phone's own font. No typeface for text is bundled
 - Black and white only. E-ink dithers color to muddy gray, so the accent-color system always resolves to black
@@ -101,6 +102,8 @@ off nearly every row. If most of your conversations are on Signal, Settings > Si
 instead of Signal turns that around.
 
 - Send and receive, one-to-one and in groups, with pictures
+- Photos go out at up to 1600 pixels on the long side. Settings > Photo quality over Signal > High
+  sends them at up to 4096, which is a Kompakt photo at its full size
 - React to a message: hold it and pick an emoji, or hold it again to take yours back
 - Reply privately: hold somebody's message in a group to answer them in your own conversation
   with them, when their Signal can show it

@@ -341,9 +341,13 @@
     <string name="settings_keep_muted_archived_title">Keep muted chats archived</string>
     <string name="settings_keep_muted_archived_summary">Muted chats that are archived will remain archived when a new message arrives.</string>
     <string name="settings_all_only_people_summary">The first tab shows only one-to-one chats. Groups and unknown senders stay in their own tabs.</string>
+    <!-- Settings: no People/All, Groups, Unknown row above the conversations -->
+    <string name="settings_hide_tabs_title">Hide the tabs</string>
+    <string name="settings_hide_tabs_summary">One list with everything in it: people, groups and unknown senders.</string>
     <!-- Settings: texts from numbers that are not contacts, and were never answered, arrive without a notification -->
     <string name="settings_silence_unknown_title">Silence unknown senders</string>
     <string name="settings_silence_unknown_summary">No notification for a text from a number that is not in your contacts. It waits under Unknown.</string>
+    <string name="settings_silence_unknown_summary_no_tabs">No notification for a text from a number that is not in your contacts. It waits in the list.</string>
     <string name="settings_keep_deleted_title">Keep deleted conversations for 30 days</string>
     <string name="settings_keep_deleted_summary">Deleted conversations wait in Deleted and can be put back. Off: Delete removes them at once.</string>
     <string name="settings_dark">Dark mode</string>
@@ -419,6 +423,8 @@
     <string name="settings_long_as_mms_title">Send long messages as MMS</string>
     <string name="settings_long_as_mms_summary">If your longer text messages are failing to send, or sending in the wrong order, you can send them as MMS messages instead. Additional charges may apply</string>
     <string name="settings_mms_size_title">Auto-compress MMS image attachments</string>
+    <!-- Settings: how large a photo is sent over Signal. MMS has its own row, the one above -->
+    <string name="settings_photo_quality_title">Photo quality over Signal</string>
     <string name="settings_mms_weblink_title">Link handling in messages</string>
     <string name="settings_disable_screenshots_title">Disable screenshots</string>
     <string name="settings_crash_log_title">If it has closed itself</string>
@@ -1385,6 +1391,11 @@
         <item>3 seconds</item>
         <item>5 seconds</item>
         <item>10 seconds</item>
+    </string-array>
+
+    <string-array name="photo_qualities">
+        <item>Standard, uses less data</item>
+        <item>High, full size</item>
     </string-array>
 
     <string-array name="mms_sizes">

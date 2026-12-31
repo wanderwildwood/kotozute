@@ -156,6 +156,14 @@
                 app:widget="@layout/settings_switch_widget" />
 
             <com.wanderwildwood.kotozute.common.widget.PreferenceView
+                android:id="@+id/hideTabs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:summary="@string/settings_hide_tabs_summary"
+                app:title="@string/settings_hide_tabs_title"
+                app:widget="@layout/settings_switch_widget" />
+
+            <com.wanderwildwood.kotozute.common.widget.PreferenceView
                 android:id="@+id/swipeActions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -258,6 +266,13 @@
                 android:visibility="visible"
                 app:title="@string/settings_mms_size_title"
                 tools:summary="100KB" />
+
+            <com.wanderwildwood.kotozute.common.widget.PreferenceView
+                android:id="@+id/photoQuality"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:title="@string/settings_photo_quality_title"
+                tools:summary="Standard" />
 
             <com.wanderwildwood.kotozute.common.widget.PreferenceView
                 android:id="@+id/filePicker"

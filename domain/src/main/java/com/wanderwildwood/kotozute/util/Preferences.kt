@@ -514,6 +514,8 @@ class Preferences @Inject constructor(
     val autoDelete = rxPrefs.getInteger("autoDelete", 0)
     val longAsMms = rxPrefs.getBoolean("longAsMms", false)
     val mmsSize = rxPrefs.getInteger("mmsSize", -1)
+    /** How large a photo goes out over Signal: 0 standard, 1 high (Signal's SentMediaQuality codes). */
+    val signalPhotoQuality = rxPrefs.getInteger("signalPhotoQuality", 0)
     val messageLinkHandling = rxPrefs.getInteger("messageLinkHandling", MESSAGE_LINK_HANDLING_ASK)
     val disableScreenshots = rxPrefs.getBoolean("disableScreenshots", false)
     val logging = rxPrefs.getBoolean("logging", false)
@@ -525,6 +527,8 @@ class Preferences @Inject constructor(
     val keepMutedArchived = rxPrefs.getBoolean("keepMutedArchived", false)
     /** Groups and message requests only in their own tabs; the first tab is then "People". */
     val allOnlyPeople = rxPrefs.getBoolean("allOnlyPeople", false)
+    /** No tabs above the conversations: one list, holding everything, groups and requests included. */
+    val hideTabs = rxPrefs.getBoolean("hideTabs", false)
     /**
      * No notification for a text that is a message request (see SmsRequests): somebody not in
      * the address book, in a conversation this phone has never written into. The text is still

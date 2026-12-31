@@ -25,6 +25,7 @@ import com.wanderwildwood.kotozute.common.base.QkViewHolder
 import com.wanderwildwood.kotozute.common.util.Colors
 import com.wanderwildwood.kotozute.common.util.extensions.setVisible
 import com.wanderwildwood.kotozute.common.widget.BubbleImageView
+import com.wanderwildwood.kotozute.common.widget.PictureFrame
 import com.wanderwildwood.kotozute.extensions.isImage
 import com.wanderwildwood.kotozute.extensions.isVideo
 import com.wanderwildwood.kotozute.model.Message
@@ -60,6 +61,7 @@ class ImageBinder @Inject constructor(colors: Colors, private val context: Conte
             canGroupWithPrevious && !canGroupWithNext -> if (message.isMe()) BubbleImageView.Style.OUT_LAST else BubbleImageView.Style.IN_LAST
             else -> BubbleImageView.Style.ONLY
         }
+        holder.containerView.foreground = PictureFrame.of(context, message.isMe(), binding.thumbnail.bubbleStyle)
 
         tryOrNull(true) {
             GlideApp.with(context)

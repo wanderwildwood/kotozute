@@ -40,6 +40,7 @@ interface SettingsView : QkViewContract<SettingsState> {
     fun signatureChanged(): Observable<String>
     fun autoDeleteChanged(): Observable<Int>
     fun mmsSizeSelected(): Observable<Int>
+    fun photoQualitySelected(): Observable<Int>
     fun messageLinkHandlingSelected(): Observable<Int>
     fun desktopSyncResetConfirmed(): Observable<*>
 
@@ -72,6 +73,7 @@ interface SettingsView : QkViewContract<SettingsState> {
     fun showAutoDeleteDialog(days: Int)
     suspend fun showAutoDeleteWarningDialog(messages: Int): Boolean
     fun showMmsSizePicker()
+    fun showPhotoQualityPicker()
     fun showMessageLinkHandlingDialogPicker()
     fun showDesktopSyncLinkDialog(urls: List<Pair<String, String>>, hiddenByVpnOnly: Boolean = false)
     fun askDesktopSyncReset()

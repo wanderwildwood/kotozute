@@ -101,6 +101,7 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
     @Inject lateinit var sendDelayDialog: QkDialog
     @Inject lateinit var groupMessagesDialog: QkDialog
     @Inject lateinit var mmsSizeDialog: QkDialog
+    @Inject lateinit var photoQualityDialog: QkDialog
     @Inject lateinit var messageLinkHandlingDialog: QkDialog
 
     @Inject override lateinit var presenter: SettingsPresenter
@@ -165,6 +166,7 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
         sendDelayDialog.adapter.setData(R.array.delayed_sending_labels)
         groupMessagesDialog.adapter.setData(R.array.group_messages_labels)
         mmsSizeDialog.adapter.setData(R.array.mms_sizes, R.array.mms_sizes_ids)
+        photoQualityDialog.adapter.setData(R.array.photo_qualities)
         messageLinkHandlingDialog.adapter.setData(R.array.messageLinkHandlings, R.array.messageLinkHandling_ids)
 
         // The setup guide hides its DuraSpeed page by the same check, so the two always agree.
@@ -498,6 +500,8 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
 
     override fun mmsSizeSelected(): Observable<Int> = mmsSizeDialog.adapter.menuItemClicks
 
+    override fun photoQualitySelected(): Observable<Int> = photoQualityDialog.adapter.menuItemClicks
+
     override fun messageLinkHandlingSelected(): Observable<Int> = messageLinkHandlingDialog.adapter.menuItemClicks
 
     override fun render(state: SettingsState) {
@@ -613,7 +617,14 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
         binding.unreadAtTop.checkbox.isChecked = state.unreadAtTopEnabled
         binding.keepMutedArchived.checkbox.isChecked = state.keepMutedArchived
         binding.allOnlyPeople.checkbox.isChecked = state.allOnlyPeopleEnabled
+        // Without tabs there is no first tab to choose for.
+        binding.allOnlyPeople.setVisible(!state.hideTabs)
+        binding.hideTabs.checkbox.isChecked = state.hideTabs
         binding.silenceUnknownSenders.checkbox.isChecked = state.silenceUnknownSenders
+        binding.silenceUnknownSenders.summary = context.getString(
+            if (state.hideTabs) R.string.settings_silence_unknown_summary_no_tabs
+            else R.string.settings_silence_unknown_summary
+        )
         binding.keepDeleted.checkbox.isChecked = state.keepDeleted
         binding.deleted.setVisible(state.keepDeleted || state.deletedHasAny)
         binding.darkMode.setVisible(DarkMode.ownSwitch(context))
@@ -656,6 +667,9 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
         // Only when another app can hand over files; Android's own picker alone is nothing to choose.
         binding.filePicker.setVisible(com.wanderwildwood.kotozute.common.util.FilePicker.others(context).isNotEmpty())
         mmsSizeDialog.adapter.selectedItem = state.maxMmsSizeId
+        binding.photoQuality.setVisible(state.signalPaired && state.signalEnabled)
+        binding.photoQuality.summary = state.photoQualitySummary
+        photoQualityDialog.adapter.selectedItem = state.photoQualityId
 
         binding.messageLinkHandling.summary = state.messageLinkHandlingSummary
         messageLinkHandlingDialog.adapter.selectedItem = state.messageLinkHandlingId
@@ -835,6 +849,8 @@ class SettingsController : QkController<SettingsView, SettingsState, SettingsPre
     }
 
     override fun showMmsSizePicker() = mmsSizeDialog.show(activity!!)
+
+    override fun showPhotoQualityPicker() = photoQualityDialog.show(activity!!)
 
     override fun showMessageLinkHandlingDialogPicker() = messageLinkHandlingDialog.show(activity!!)
 

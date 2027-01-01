@@ -8,7 +8,7 @@ package com.wanderwildwood.kotozute.feature.contacts
  * being able to read in one place.
  */
 data class ContactsLaunch(
-    /** Text is being shared into the SMS composer this screen returns to. */
+    /** Words or files are being shared, to go along to whoever is chosen here. */
     val sharing: Boolean = false,
     /** Open showing the Signal address book rather than the phone's. */
     val signal: Boolean = false

@@ -1,9 +1,11 @@
 package com.wanderwildwood.kotozute.feature.signal
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -431,6 +433,8 @@ class SignalConversationsActivity : QkThemedActivity() {
         private const val EXTRA_MESSAGE_AT = "messageAt"
         private const val EXTRA_REPLY_TO = "replyTo"
         private const val EXTRA_REPLY_GROUP = "replyGroup"
+        private const val EXTRA_SHARED_TEXT = "sharedText"
+        private const val EXTRA_SHARED_FILES = "sharedFiles"
 
         /** @param messageAt the sent time of a message to open the conversation at, or 0 for its end. */
         fun intentFor(context: Context, threadKey: String, title: String, messageAt: Long = 0L): Intent =
@@ -438,6 +442,24 @@ class SignalConversationsActivity : QkThemedActivity() {
                 .putExtra(EXTRA_KEY, threadKey)
                 .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_MESSAGE_AT, messageAt)
+
+        /** Opens a conversation with [text] and [files] from another app in it, ready to send. */
+        fun shareIntent(context: Context, threadKey: String, title: String, text: String, files: List<Uri>): Intent =
+            intentFor(context, threadKey, title)
+                .putExtra(EXTRA_SHARED_TEXT, text)
+                .putParcelableArrayListExtra(EXTRA_SHARED_FILES, ArrayList(files))
+                .apply {
+                    if (files.isEmpty()) return@apply
+                    clipData = ClipData.newRawUri(null, files.first()).also { clip ->
+                        files.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+                    }
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+
+        fun sharedTextOf(intent: Intent): String = intent.getStringExtra(EXTRA_SHARED_TEXT).orEmpty()
+
+        fun sharedFilesOf(intent: Intent): List<Uri> =
+            intent.getParcelableArrayListExtra<Uri>(EXTRA_SHARED_FILES).orEmpty()
 
         /** Opens a one-to-one conversation ready to answer a message sent in a group. */
         fun privateReplyIntent(context: Context, threadKey: String, title: String, groupId: String, sentAt: Long): Intent =

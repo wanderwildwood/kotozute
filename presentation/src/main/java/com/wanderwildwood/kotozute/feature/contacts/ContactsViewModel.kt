@@ -40,6 +40,7 @@ import com.wanderwildwood.kotozute.model.Recipient
 import com.wanderwildwood.kotozute.repository.ContactRepository
 import com.wanderwildwood.kotozute.repository.ConversationRepository
 import com.wanderwildwood.kotozute.repository.SignalRepository
+import com.wanderwildwood.kotozute.signal.SignalName
 import com.wanderwildwood.kotozute.util.PhoneNumberUtils
 import com.wanderwildwood.kotozute.util.Preferences
 import io.reactivex.Observable
@@ -105,12 +106,11 @@ class ContactsViewModel @Inject constructor(
      * Read once, on a worker: the directory is a contacts sync and a Realm read, and it does
      * not move while a name is being typed.
      *
-     * Not while sharing. The shared text goes into the SMS composer this screen returns to,
-     * and choosing a Signal person leaves that screen for the other rail -- offering it here
-     * would be offering to drop what is being shared.
+     * While something is being shared the conversations come first, groups among them: see
+     * [SignalShareList]. What is shared goes along to the one chosen (ComposeActivity).
      */
     private fun signalPeople(view: ContactsContract): Observable<List<ComposeItem.SignalPerson>> =
-        if (sharing || !prefs.signalEnabled.get()) {
+        if (!prefs.signalEnabled.get()) {
             Observable.just(listOf())
         } else {
             // Re-read every time the screen is shown, not once when it is created. Somebody
@@ -120,9 +120,10 @@ class ContactsViewModel @Inject constructor(
             view.screenShownIntent
                     .switchMap {
                         Observable.fromCallable {
-                            signalRepo.people().map { person ->
+                            val people = signalRepo.people().map { person ->
                                 ComposeItem.SignalPerson(person.threadKey, person.name, person.number)
                             }
+                            if (sharing) SignalShareList.of(chats(false), chats(true), people) else people
                         }
                                 .subscribeOn(Schedulers.io())
                                 .doOnError { Timber.w(it, "signal: could not read who is on Signal") }
@@ -133,6 +134,21 @@ class ContactsViewModel @Inject constructor(
                     // wanted -- and combineLatest holds every other source until its slowest
                     // one has spoken, so without this the address book waits on Signal.
                     .startWith(listOf<ComposeItem.SignalPerson>())
+        }
+
+    private fun chats(archived: Boolean): List<SignalShareList.Chat> =
+        signalRepo.getThreadsSnapshot(archived).map { thread ->
+            val group = thread.threadKey.startsWith("group:")
+            SignalShareList.Chat(
+                threadKey = thread.threadKey,
+                name = SignalName.of(
+                    name = thread.title,
+                    number = thread.counterpartNumber,
+                    serviceId = thread.threadKey.substringAfter(":")
+                ),
+                number = thread.counterpartNumber,
+                open = !thread.request && !(group && signalRepo.isGroupEnded(thread.threadKey))
+            )
         }
 
     /** Chosen from the list; handled apart from the chips, which cannot hold one. */
@@ -169,12 +185,10 @@ class ContactsViewModel @Inject constructor(
             shouldOpenKeyboard = false
         }
 
-        // Whether there is a second address book at all. Not while sharing: the shared text
-        // goes into the SMS composer this screen returns to, so crossing would be offering to
-        // drop what is being shared. Not when the Signal rail opened this either -- what it
-        // asked for is a Signal conversation, and it has nowhere to put an SMS recipient, so
+        // Whether there is a second address book at all. Not when the Signal rail opened this:
+        // what it asked for is a Signal conversation, and it has nowhere to put an SMS recipient, so
         // the badge would be a door onto a list that could not answer.
-        newState { copy(canCrossRails = !sharing && !launch.signal && prefs.signalEnabled.get()) }
+        newState { copy(canCrossRails = !launch.signal && prefs.signalEnabled.get()) }
 
         // Crossing between the two address books. The query is cleared on the way: a name
         // typed while looking at one book is rarely the name wanted in the other, and leaving
@@ -217,8 +231,8 @@ class ContactsViewModel @Inject constructor(
                         // list adds its NEW_GROUP row the same way and under the same
                         // condition (ContactSelectionListFragment) -- somebody searching for
                         // a name is not looking for this.
-                        if (query.isBlank()) composeItems += ComposeItem.SignalNewGroup
-                        if (query.isBlank()) composeItems += ComposeItem.SignalFindUsername
+                        if (query.isBlank() && !sharing) composeItems += ComposeItem.SignalNewGroup
+                        if (query.isBlank() && !sharing) composeItems += ComposeItem.SignalFindUsername
                         val normalizedQuery = query.removeAccents()
                         composeItems += signalPeople.filter { person ->
                             query.isBlank() || matches(person, query.toString(), normalizedQuery)

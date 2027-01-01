@@ -176,6 +176,8 @@ class ComposeItemAdapter @Inject constructor(
             // +15550148" under "+15550148" is the same fact twice.
             person.number.isNotBlank() && person.number != person.name ->
                 holder.itemView.context.getString(R.string.compose_signal_person_number, person.number)
+            person.threadKey.startsWith("group:") ->
+                holder.itemView.context.getString(R.string.compose_signal_group)
             else -> holder.itemView.context.getString(R.string.compose_signal_person)
         }
         holder.binding.subtitle.collapseEnabled = false

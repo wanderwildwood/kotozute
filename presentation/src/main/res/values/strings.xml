@@ -1091,6 +1091,7 @@
          address book, and on a long one that is the same as being hidden unless it is said. -->
     <string name="compose_signal_header">On Signal</string>
     <string name="compose_signal_person">Signal</string>
+    <string name="compose_signal_group">Signal group</string>
     <string name="compose_signal_person_number">Signal · %s</string>
     <string name="signal_attach">+</string>
     <string name="signal_attached">Attached: %s — tap to remove</string>

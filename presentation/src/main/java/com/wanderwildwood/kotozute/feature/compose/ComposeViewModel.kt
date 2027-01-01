@@ -100,7 +100,7 @@ class ComposeViewModel @Inject constructor(
     @Named("query") private val query: String,
     @Named("threadId") private val threadId: Long,
     @Named("addresses") private val addresses: List<String>,
-    @Named("text") private val sharedText: String,
+    @Named("text") val sharedText: String,
     @Named("attachments") val sharedAttachments: List<Attachment>,
     @Named("mode") private val mode: String,
     @Named("subscriptionId") val sharedSubscriptionId: Int,

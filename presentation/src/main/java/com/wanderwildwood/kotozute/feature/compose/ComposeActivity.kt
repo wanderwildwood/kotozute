@@ -89,6 +89,7 @@ import com.wanderwildwood.kotozute.common.widget.QkEditText
 import com.wanderwildwood.kotozute.extensions.mapNotNull
 import com.wanderwildwood.kotozute.feature.compose.editing.ChipsAdapter
 import com.wanderwildwood.kotozute.feature.contacts.ContactsActivity
+import com.wanderwildwood.kotozute.feature.signal.SignalConversationsActivity
 import com.wanderwildwood.kotozute.model.Attachment
 import com.wanderwildwood.kotozute.model.MmsPart
 import com.wanderwildwood.kotozute.common.util.ClipboardUtils
@@ -1100,8 +1101,15 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != Activity.RESULT_OK)
+        if (resultCode != Activity.RESULT_OK) {
+            // Back from the contact list: with nobody chosen this closes too, and Back is
+            // simply back -- to the list, or to the app a share came from. Words typed here
+            // are not thrown away with it, unless they are what was being shared.
+            if (requestCode == ComposeView.SELECT_CONTACT_REQUEST_CODE &&
+                (binding.message.text.isNullOrBlank() || isShare())
+            ) chipsSelectedIntent.onNext(hashMapOf())
             return
+        }
 
         when (requestCode) {
             ComposeView.SELECT_CONTACT_REQUEST_CODE -> {
@@ -1111,10 +1119,9 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
                 // asked to keep.
                 val signalThreadKey = data?.getStringExtra(ContactsActivity.SIGNAL_THREAD_KEY)
                 if (!signalThreadKey.isNullOrBlank()) {
-                    navigator.showSignalThread(
-                        signalThreadKey,
-                        data.getStringExtra(ContactsActivity.SIGNAL_THREAD_TITLE).orEmpty()
-                    )
+                    val title = data.getStringExtra(ContactsActivity.SIGNAL_THREAD_TITLE).orEmpty()
+                    if (isShare()) giveToSignal(signalThreadKey, title)
+                    else navigator.showSignalThread(signalThreadKey, title)
                     finish()
                     return
                 }
@@ -1129,6 +1136,30 @@ class ComposeActivity : QkThemedActivity(), ComposeView {
             }
 
             else -> super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
+    private fun isShare() = viewModel.sharedText.isNotEmpty() || viewModel.sharedAttachments.isNotEmpty()
+
+    /**
+     * What was shared, taken along to a Signal conversation and held there unsent. Started from
+     * this screen and not through the navigator, which would bring the message list's own task
+     * forward: Back from here is the app it was shared from.
+     *
+     * The right to read another app's file belongs to this screen and ends with it, so it is
+     * passed on. Where the phone will not pass it on, the file is still tried without.
+     */
+    private fun giveToSignal(threadKey: String, title: String) {
+        val files = viewModel.sharedAttachments.map { it.uri }
+        val intent = SignalConversationsActivity.shareIntent(this, threadKey, title, viewModel.sharedText, files)
+        try {
+            startActivity(intent)
+        } catch (e: SecurityException) {
+            timber.log.Timber.w(e, "share to signal: the right to read the file could not be passed on")
+            startActivity(intent.apply {
+                clipData = null
+                flags = flags and Intent.FLAG_GRANT_READ_URI_PERMISSION.inv()
+            })
         }
     }
 

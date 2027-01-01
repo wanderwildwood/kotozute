@@ -662,6 +662,14 @@ class SignalThreadActivity : QkThemedActivity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) = Unit
         })
         showSendOrRecord()
+        // Shared from another app: put in and held, for the person to send. Once, as above.
+        if (savedInstanceState == null) {
+            SignalConversationsActivity.sharedTextOf(intent).takeIf { it.isNotBlank() }?.let {
+                binding.message.setText(it)
+                binding.message.setSelection(binding.message.text?.length ?: 0)
+            }
+            SignalConversationsActivity.sharedFilesOf(intent).takeIf { it.isNotEmpty() }?.let(::attachPasted)
+        }
 
         disposables.add(
             signalRepo.typing(threadKey)
@@ -775,16 +783,24 @@ class SignalThreadActivity : QkThemedActivity() {
 
     /** Reads the picked file into a data URI; see [SignalAttachment] for why it resizes. */
     private fun attach(uri: Uri, viewOnce: Boolean = false) {
+        // Send waits for it: with words already in the box they would go without the picture.
+        pendingLoads++
+        showSendOrRecord()
         thread(isDaemon = true) {
-            val type = contentResolver.getType(uri) ?: "application/octet-stream"
+            val type = runCatching { contentResolver.getType(uri) }.getOrNull() ?: "application/octet-stream"
             val result = runCatching { SignalAttachment.dataUri(this@SignalThreadActivity, uri, photoQuality()) }
             runOnUiThread {
+                pendingLoads = (pendingLoads - 1).coerceAtLeast(0)
+                showSendOrRecord()
                 result.onSuccess { dataUri ->
                     pendingAttachment = dataUri
                     pendingViewOnce = viewOnce
                     pendingName = SignalAttachment.displayName(this@SignalThreadActivity, uri) ?: type
-                    binding.pending.text = getString(
+                    // The others of an album may have been read in before this one.
+                    binding.pending.text = if (pendingMore.isEmpty()) getString(
                         if (viewOnce) R.string.signal_attached_view_once else R.string.signal_attached, pendingName
+                    ) else resources.getQuantityString(
+                        R.plurals.signal_attached_many, pendingMore.size + 1, pendingMore.size + 1
                     )
                     binding.pending.setVisible(true)
                 }.onFailure {

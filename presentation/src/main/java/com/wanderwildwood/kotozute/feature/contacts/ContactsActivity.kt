@@ -21,7 +21,6 @@ package com.wanderwildwood.kotozute.feature.contacts
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.isVisible
 import androidx.lifecycle.ViewModelProviders
@@ -30,7 +29,6 @@ import com.jakewharton.rxbinding2.widget.editorActions
 import com.jakewharton.rxbinding2.widget.textChanges
 import dagger.android.AndroidInjection
 import com.wanderwildwood.kotozute.R
-import com.wanderwildwood.kotozute.common.Navigator
 import com.wanderwildwood.kotozute.common.ViewModelFactory
 import com.wanderwildwood.kotozute.common.base.QkThemedActivity
 import com.wanderwildwood.kotozute.common.util.extensions.hideKeyboard
@@ -66,7 +64,6 @@ class ContactsActivity : QkThemedActivity(), ContactsContract {
     @Inject lateinit var contactsAdapter: ComposeItemAdapter
     @Inject lateinit var phoneNumberAdapter: PhoneNumberPickerAdapter
     @Inject lateinit var viewModelFactory: ViewModelFactory
-    @Inject lateinit var navigator: Navigator
     @Inject lateinit var signalRepo: com.wanderwildwood.kotozute.repository.SignalRepository
 
     override val queryChangedIntent: Observable<CharSequence> by lazy { binding.search.textChanges() }
@@ -108,18 +105,10 @@ class ContactsActivity : QkThemedActivity(), ContactsContract {
 
         binding.railBadge.setOnClickListener { railSwitchIntent.onNext(Unit) }
 
-        // Back goes to the SMS inbox, because this screen is otherwise reached from the
-        // composer and returning there would show an empty message nobody asked to keep.
-        // Opened from the Signal rail there is no such composer behind it, and the list it
-        // came from is the right place to land.
-        if (!intent.getBooleanExtra(SIGNAL_KEY, false)) {
-            val callback = object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    navigator.showMainActivity()
-                }
-            }
-            onBackPressedDispatcher.addCallback(this, callback)
-        }
+        // Back simply closes this, whatever it was opened from. With nobody chosen yet the
+        // composer behind it closes too (ComposeViewModel, chipsSelectedIntent), so it lands on
+        // the list, or on the app a share came from. It used to open the inbox on top instead,
+        // and Back from there came back here, round and round.
     }
 
     override fun onResume() {

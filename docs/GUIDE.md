@@ -242,6 +242,14 @@ nobody on a call learns this phone's IP address. The call screen's **Audio** but
 sound between the earpiece, the speaker, a wired headset and a Bluetooth one. Another of your
 devices is not yet told when a call was answered here. RingRTC adds about 13 MB to the download.
 
+## Sharing from another app
+
+Share a picture, a file or some words to Messaging from another app and it asks who they are for. The
+list starts on SMS; the badge at the top switches it to Signal, which shows your conversations and
+groups first and then your other Signal contacts. What you shared is then waiting in the chat you
+picked, and nothing is sent until you press Send. Back from the list returns to the app you shared
+from.
+
 ## Sending where you are
 
 With [Whereabouts](https://github.com/wanderwildwood/ibasho) installed, the attach menu has

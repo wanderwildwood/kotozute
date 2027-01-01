@@ -600,6 +600,7 @@ class MessagesAdapter @Inject constructor(
                     // most visible on short messages like "Liked an image", where the status
                     // line ended up longer than the message itself.
                     contactCache[message.address]?.getDisplayName() ?: message.address
+                message.isMe() && sentByItself(message) -> context.getString(R.string.moving_reply_sent_by_itself)
                 else -> dateFormatter.getTimestamp(message.date)
             }
 
@@ -623,6 +624,7 @@ class MessagesAdapter @Inject constructor(
                     message.isFailedMessage() -> true
                     bodyTextTruncated -> true
                     expanded[message.id] == false -> false
+                    message.isMe() && sentByItself(message) -> true
                     ((conversation?.recipients?.size ?: 0) > 1) &&
                             !message.isMe() && next?.compareSender(message) != true -> true
                     (message.isDelivered() &&
@@ -634,6 +636,13 @@ class MessagesAdapter @Inject constructor(
             )
         }
     }
+
+    /** Sent by Reply while moving; a message nobody typed says so. */
+    private fun sentByItself(message: Message) = com.wanderwildwood.kotozute.moving.MovingReply.wasSentByItself(
+        prefs.movingReplySent.get(),
+        com.wanderwildwood.kotozute.moving.MovingReply.textKey(message.threadId),
+        message.date
+    )
 
     override fun getItemId(position: Int): Long {
         return getItem(position)?.id ?: -1

@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Reply while moving: the switches, and the page its own wording is typed on. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <androidx.appcompat.widget.Toolbar
+        android:id="@+id/toolbar"
+        style="@style/Toolbar">
+
+        <com.wanderwildwood.kotozute.common.widget.QkTextView
+            android:id="@+id/toolbarTitle"
+            style="@style/ToolbarText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/moving_reply_title" />
+    </androidx.appcompat.widget.Toolbar>
+
+    <include layout="@layout/top_bar_rule" />
+
+    <com.wanderwildwood.kotozute.common.widget.PagingScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:scrollbars="none">
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <LinearLayout
+                android:id="@+id/movingSwitches"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <com.wanderwildwood.kotozute.common.widget.PreferenceView
+                    android:id="@+id/movingOn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:summary="@string/moving_reply_summary"
+                    app:title="@string/moving_reply_title"
+                    app:widget="@layout/settings_switch_widget" />
+
+                <com.wanderwildwood.kotozute.common.widget.PreferenceView
+                    android:id="@+id/movingTexts"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="28dp"
+                    app:title="@string/moving_reply_texts"
+                    app:widget="@layout/settings_switch_widget" />
+
+                <com.wanderwildwood.kotozute.common.widget.PreferenceView
+                    android:id="@+id/movingSignal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="28dp"
+                    app:title="@string/moving_reply_signal"
+                    app:widget="@layout/settings_switch_widget" />
+
+                <com.wanderwildwood.kotozute.common.widget.PreferenceView
+                    android:id="@+id/movingWords"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:title="@string/moving_reply_text_title" />
+
+                <com.wanderwildwood.kotozute.common.widget.PreferenceView
+                    android:id="@+id/movingLocation"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:title="@string/moving_reply_location" />
+
+                <com.wanderwildwood.kotozute.common.widget.QkTextView
+                    android:id="@+id/movingNote"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="24dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="24dp"
+                    android:paddingBottom="24dp"
+                    android:text="@string/moving_reply_note"
+                    app:textSize="secondary" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/movingEditor"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="24dp"
+                android:visibility="gone">
+
+                <com.wanderwildwood.kotozute.common.widget.QkEditText
+                    android:id="@+id/movingField"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/eink_button"
+                    android:gravity="top|start"
+                    android:hint="@string/moving_reply_text_hint"
+                    android:inputType="textCapSentences|textMultiLine"
+                    android:maxLength="300"
+                    android:maxLines="4"
+                    android:minLines="2"
+                    android:padding="12dp"
+                    app:textSize="primary" />
+
+                <Button
+                    android:id="@+id/movingSave"
+                    style="@style/EInkButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="@string/button_save" />
+
+                <Button
+                    android:id="@+id/movingReset"
+                    style="@style/EInkButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/moving_reply_text_reset" />
+            </LinearLayout>
+        </FrameLayout>
+    </com.wanderwildwood.kotozute.common.widget.PagingScrollView>
+</LinearLayout>

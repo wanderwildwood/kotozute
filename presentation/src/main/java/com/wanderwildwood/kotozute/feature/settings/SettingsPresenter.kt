@@ -441,6 +441,8 @@ class SettingsPresenter @Inject constructor(
                         R.id.signalDevices -> view.showSignalDevices()
                         R.id.appLock -> view.showAppLock()
 
+                        R.id.movingReply -> view.showMovingReply()
+
                         R.id.signalAccount -> {
                             Thread {
                                 val account = runCatching { signalRepo.account() }.getOrNull()

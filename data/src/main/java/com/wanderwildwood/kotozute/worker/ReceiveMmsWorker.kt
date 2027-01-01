@@ -239,6 +239,10 @@ class ReceiveMmsWorker(appContext: Context, workerParams: WorkerParameters)
                         // update the badge and widget
                         Timber.v("update badge and widget")
                         updateBadge.execute(Unit)
+
+                        MovingReplyWorker.offerText(
+                            applicationContext, prefs, message.id, conversation.recipients.size
+                        )
                     }
 
                     // send ack to mmsc

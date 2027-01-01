@@ -79,6 +79,13 @@ class InjectionWorkerFactory @Inject constructor(
                 instance.signalRepo = signalRepo
                 instance.prefs = prefs
             }
+            is MovingReplyWorker -> {
+                instance.prefs = prefs
+                instance.messageRepo = messageRepo
+                instance.signalRepo = signalRepo
+                instance.contactsRepo = contactRepo
+                instance.notificationManager = notificationManager
+            }
             is ReceiveSmsWorker -> {
                 instance.signalRepo = signalRepo
                 instance.conversationRepo  = conversationRepo

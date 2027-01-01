@@ -130,6 +130,7 @@ interface SettingsView : QkViewContract<SettingsState> {
 
     /** The linked-devices screen. Primary only. */
     fun showSignalDevices()
+    fun showMovingReply()
     fun showAppLock()
 
 

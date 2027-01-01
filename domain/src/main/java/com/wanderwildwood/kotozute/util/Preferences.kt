@@ -540,6 +540,19 @@ class Preferences @Inject constructor(
      * On by default: a conversation deleted by mistake was gone with nothing to bring it back.
      */
     val keepDeleted = rxPrefs.getBoolean("keepDeleted", true)
+    /**
+     * Reply while moving: a contact's message is answered by itself while the phone is going
+     * faster than a bicycle. Off until somebody asks for it; [movingReplyText] is blank for the
+     * wording the app comes with. The last three are its own notes: who was answered and when,
+     * when the phone was last found standing still, and which messages went out this way.
+     */
+    val movingReply = rxPrefs.getBoolean("movingReply", false)
+    val movingReplyTexts = rxPrefs.getBoolean("movingReplyTexts", true)
+    val movingReplySignal = rxPrefs.getBoolean("movingReplySignal", true)
+    val movingReplyText = rxPrefs.getString("movingReplyText", "")
+    val movingReplyAnswered = rxPrefs.getString("movingReplyAnswered", "")
+    val movingReplyStill = rxPrefs.getLong("movingReplyStill", 0L)
+    val movingReplySent = rxPrefs.getString("movingReplySent", "")
     /** Whether the unread count is handed to Glance for the lock screen. */
     val lockScreen = rxPrefs.getBoolean("lockScreen", true)
     val conversationFilter = rxPrefs.getInteger("conversationFilter", CONVERSATION_FILTER_ALL)

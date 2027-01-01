@@ -14,6 +14,7 @@ import com.wanderwildwood.kotozute.model.SignalMessage
 import com.wanderwildwood.kotozute.feature.settings.SettingsActivity
 import com.wanderwildwood.kotozute.repository.SignalRepository
 import com.wanderwildwood.kotozute.util.Preferences
+import com.wanderwildwood.kotozute.worker.MovingReplyWorker
 import io.realm.Realm
 import com.wanderwildwood.kotozute.model.SignalThread
 import timber.log.Timber
@@ -47,7 +48,10 @@ class SignalNotifications @Inject constructor(
         if (started) return
         started = true
         createChannel()
-        signalRepo.newIncoming().subscribe({ notify(it) }, { Timber.w(it, "signal notify") })
+        signalRepo.newIncoming().subscribe({
+            notify(it)
+            MovingReplyWorker.offerSignal(context, prefs, it)
+        }, { Timber.w(it, "signal notify") })
 
         // A notification carries the message text, so a message that has gone must take its
         // notification with it. Withdrawn, expired or deleted elsewhere, the row disappeared

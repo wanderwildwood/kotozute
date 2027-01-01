@@ -209,6 +209,13 @@
                 app:widget="@layout/settings_switch_widget" />
 
             <com.wanderwildwood.kotozute.common.widget.PreferenceView
+                android:id="@+id/movingReply"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:summary="@string/moving_reply_row_summary"
+                app:title="@string/moving_reply_title" />
+
+            <com.wanderwildwood.kotozute.common.widget.PreferenceView
                 android:id="@+id/delayed"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

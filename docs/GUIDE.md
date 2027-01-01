@@ -247,7 +247,25 @@ devices is not yet told when a call was answered here. RingRTC adds about 13 MB 
 With [Whereabouts](https://github.com/wanderwildwood/ibasho) installed, the attach menu has
 **Send where I am**, in texts and on Signal alike. Whereabouts names Messaging and asks first,
 takes one fix and hands it over, and Messaging sends a map link and the coordinates. Messaging
-itself has no location permission. Without Whereabouts the option is not there.
+does not read your location itself for this. Without Whereabouts the option is not there.
+
+## Reply while moving
+
+Settings → Sending → Reply while moving answers people for you while you are driving or
+riding. It is off until you switch it on, and texts and Signal each have their own switch.
+
+- Only people in your contacts are answered, never a group, and each person once an hour at
+  most. Signal messages don't carry a number, so on Signal people are known as your contacts
+  once Messaging has looked them up: Settings → Signal → Find contacts on Signal.
+- When a contact writes, the phone looks at its speed for up to 90 seconds, and answers if you
+  are going faster than 15 mph (24 km/h). If you turn out to be standing still, it does not
+  look again for three minutes. In a place with no GPS there is no answer.
+- The message stays unread and you are notified as usual. The answer is marked **Sent by
+  itself** in the chat.
+- **Your reply** is where you write your own wording.
+
+It needs the location permission set to "Allow all the time" (on MuditaOS, "Share", the first in
+the list), because messages come in while the app is closed. The speed is worked out on the phone; no place is kept or sent.
 
 ## On the lock screen
 

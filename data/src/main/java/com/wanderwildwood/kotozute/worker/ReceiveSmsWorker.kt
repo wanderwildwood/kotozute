@@ -138,6 +138,8 @@ class ReceiveSmsWorker(appContext: Context, workerParams: WorkerParameters)
         Timber.v("update badge and widget")
         updateBadge.execute(Unit)
 
+        MovingReplyWorker.offerText(applicationContext, prefs, message.id, conversation.recipients.size)
+
         Timber.v("finished")
 
         return Result.success()

@@ -125,6 +125,9 @@ abstract class ActivityBuilderModule {
     abstract fun bindSignalDevicesActivity(): com.wanderwildwood.kotozute.feature.signal.SignalDevicesActivity
 
     @ContributesAndroidInjector
+    abstract fun bindMovingReplyActivity(): com.wanderwildwood.kotozute.feature.moving.MovingReplyActivity
+
+    @ContributesAndroidInjector
     abstract fun bindAppLockActivity(): com.wanderwildwood.kotozute.feature.lock.AppLockActivity
 
 

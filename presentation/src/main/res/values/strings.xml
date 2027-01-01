@@ -400,6 +400,25 @@
         <item quantity="one">%d Signal chat</item>
         <item quantity="other">%d Signal chats</item>
     </plurals>
+    <string name="moving_reply_title">Reply while moving</string>
+    <string name="moving_reply_row_summary">Answer your contacts for you when you are driving or riding</string>
+    <string name="moving_reply_summary">Answers people in your contacts when you are going faster than 15 mph (24 km/h)</string>
+    <string name="moving_reply_texts">Texts</string>
+    <string name="moving_reply_signal">Signal messages</string>
+    <string name="moving_reply_text_title">Your reply</string>
+    <string name="moving_reply_text_hint">What it says</string>
+    <string name="moving_reply_text_reset">Use the first wording</string>
+    <string name="moving_reply_location">Location</string>
+    <string name="moving_reply_location_ok">Allowed all the time</string>
+    <string name="moving_reply_location_none">Not allowed yet, so nothing is answered. Tap to allow it.</string>
+    <string name="moving_reply_location_while">Allowed only while Messaging is open, so nothing is answered. Tap and choose “%s”, the first in the list.</string>
+    <string name="moving_reply_location_off">Location is switched off on this phone, so nothing is answered. Tap to switch it on.</string>
+    <string name="moving_reply_location_always">Allow all the time</string>
+    <string name="moving_reply_location_always_mudita" translatable="false">Share</string>
+    <string name="moving_reply_location_why">Messaging needs your location all the time to see how fast you are going when a message comes in. On the next screen, choose “%s”, the first in the list.</string>
+    <string name="moving_reply_note">The message stays unread, and you are notified as usual. Each person is answered once an hour at most. Groups are never answered.\n\nYour speed is looked at only when a contact writes, and your location is not saved or sent.</string>
+    <string name="moving_reply_note_signal">On Signal, people are known as your contacts once Messaging has looked them up: Settings, Signal, Find contacts on Signal.</string>
+    <string name="moving_reply_sent_by_itself">Sent by itself</string>
     <string name="settings_signature_title">Signature</string>
     <string name="settings_signature_summary">Add a signature to the end of your messages</string>
     <string name="settings_signature_enabled_title">Add the signature</string>

@@ -199,4 +199,6 @@
     </plurals>
     <string name="signal_sending_channel">Sending on Signal</string>
     <string name="signal_sending_title">Sending a Signal message</string>
+    <!-- Sent by itself while the phone is moving, until somebody writes their own. -->
+    <string name="moving_reply_default">I am on the move, so I can\'t answer right now. I\'ll write when I\'ve stopped.</string>
 </resources>

@@ -3328,7 +3328,11 @@ class SignalThreadActivity : QkThemedActivity() {
                         else -> null
                     }
                     val edited = if (m.revisionTs > 0) getString(R.string.signal_message_edited) else null
-                    val line = listOfNotNull(edited, receipt).joinToString(" · ")
+                    val byItself = if (m.outgoing && com.wanderwildwood.kotozute.moving.MovingReply.wasSentByItself(
+                            prefs.movingReplySent.get(), m.threadKey, m.date
+                        )
+                    ) getString(R.string.moving_reply_sent_by_itself) else null
+                    val line = listOfNotNull(edited, byItself, receipt).joinToString(" · ")
                     b.status.setVisible(line.isNotEmpty())
                     b.status.text = line
                 }

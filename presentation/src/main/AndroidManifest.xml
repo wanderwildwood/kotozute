@@ -46,6 +46,12 @@
     <uses-permission android:name="android.permission.WRITE_CONTACTS" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- Reply while moving only, asked for when that is switched on: the speed, looked at once
+         when a contact's message comes in. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- The one ask Signal makes on a phone without push: to be left out of battery
          optimisation, which otherwise defers the only thing that brings messages in. -->
@@ -196,6 +202,9 @@
             android:exported="false"
             android:theme="@style/MessagesLockedTheme" />
         <activity android:name=".feature.lock.AppLockActivity" />
+        <activity
+            android:name=".feature.moving.MovingReplyActivity"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
         <receiver
             android:name=".feature.lock.LockController$IdleLockReceiver"
             android:exported="false" />
